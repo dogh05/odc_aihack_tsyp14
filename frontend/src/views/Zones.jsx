@@ -3,18 +3,26 @@ import { CircleMarker, GeoJSON, MapContainer, Tooltip, useMap } from 'react-leaf
 import L from 'leaflet'
 import { api, f1, grid, n0, Num, pct, qs, Score, SHARE, shareColor } from '../lib.jsx'
 
-// Map layers: the spec's absolute grid, or quintiles when the values are close (so the zones stay comparable)
-const QCOL = ['#50be87', '#ffcc00', '#ffb366', '#ff7900', '#cd3c14']
+// Map layers. One colour function is used by the map, the legend and the table, so they always agree.
+// 'share' = absolute grid of the spec; the others = quintiles between governorates (direction-aware).
+const QCOL = ['#50be87', '#ffcc00', '#ffb366', '#ff7900', '#cd3c14'] // best -> worst
 const LAYERS = {
-  qos: { label: 'Score réseau des sites (QoS /100)', key: 'qos_mean', kind: 'grid', fmt: (v) => f1(v) },
-  share: { label: 'Part de clients sous 65 (grille du cahier des charges)', key: 'share_below', kind: 'share', fmt: (v) => pct(v) },
-  complaints: { label: 'Réclamations pour 1 000 clients (2026)', key: 'complaints_per_1000', kind: 'quintile', fmt: (v) => f1(v) },
-  contact: { label: 'Clients ayant contacté Orange en novembre', key: 'contact_rate_nov', kind: 'quintile', fmt: (v) => pct(v, 1) },
-  churn: { label: 'Risque de churn moyen (T1)', key: 'churn_risk_mean', kind: 'quintile', fmt: (v) => pct(v, 1) },
-  qoe: { label: 'Score QoE moyen /100', key: 'score_mean', kind: 'grid', fmt: (v) => f1(v) },
+  share: { label: 'Part de clients sous 65 (grille du cahier des charges)', short: 'Part < 65', key: 'share_below', kind: 'share', fmt: (v) => pct(v) },
+  qos: { label: 'Score réseau des sites (QoS /100)', short: 'Réseau /100', key: 'qos_mean', worse: 'low', fmt: (v) => f1(v) },
+  complaints: { label: 'Réclamations pour 1 000 clients (2026)', short: 'Récl. /1000', key: 'complaints_per_1000', worse: 'high', fmt: (v) => f1(v) },
+  contact: { label: 'Clients ayant contacté Orange en novembre', short: 'Contact nov.', key: 'contact_rate_nov', worse: 'high', fmt: (v) => pct(v, 1) },
+  churn: { label: 'Risque de churn moyen (T1)', short: 'Risque churn', key: 'churn_risk_mean', worse: 'high', fmt: (v) => pct(v, 1) },
+  qoe: { label: 'Score QoE moyen /100', short: 'QoE /100', key: 'score_mean', worse: 'low', fmt: (v) => f1(v) },
 }
 const quintiles = (vals) => { const v = vals.filter((x) => x != null).sort((a, b) => a - b); return [0.2, 0.4, 0.6, 0.8].map((q) => v[Math.floor(q * (v.length - 1))]) }
-const qcolor = (v, br) => (v == null ? '#d6d6d6' : QCOL[br.filter((b) => v > b).length])
+const known = (z) => z && z.gov && z.gov !== 'inconnu' && z.customers > 0
+function colorOf(L_, breaks, v) {
+  if (v == null) return '#d6d6d6'
+  if (L_.kind === 'share') return shareColor(v)
+  const rank = breaks.filter((b) => v > b).length // 0 = lowest values
+  return QCOL[L_.worse === 'high' ? rank : 4 - rank]
+}
+const worseFirst = (L_) => (a, b) => (L_.worse === 'low' ? (a[L_.key] ?? 1e9) - (b[L_.key] ?? 1e9) : (b[L_.key] ?? -1) - (a[L_.key] ?? -1))
 
 function Fit({ geo, gov }) {
   const map = useMap()
@@ -33,7 +41,7 @@ export default function Zones({ f, meta, openClient, notify }) {
   const [zone, setZone] = useState(null)
   const [site, setSite] = useState(null)
   const [list, setList] = useState(false)
-  const [layer, setLayer] = useState('qos')
+  const [layer, setLayer] = useState('share')
   useEffect(() => { api('/geo').then(setGeo) }, [])
   useEffect(() => { api('/zones' + qs(f)).then(setZones) }, [f])
   useEffect(() => { setZone(null); if (gov) api(`/zone/${encodeURIComponent(gov)}` + qs(f)).then(setZone) }, [gov, f])
@@ -43,12 +51,8 @@ export default function Zones({ f, meta, openClient, notify }) {
   const usageName = { all: 'score QoE', voix: 'voix', data: 'navigation / data', streaming: 'streaming' }[f.usage]
 
   const L_ = LAYERS[layer]
-  const breaks = useMemo(() => quintiles((zones?.zones || []).map((z) => z[L_.key])), [zones, L_])
-  const fill = (z) => {
-    const v = z?.[L_.key]
-    if (v == null || !z.customers) return '#d6d6d6'
-    return L_.kind === 'grid' ? grid(v)[0] : L_.kind === 'share' ? shareColor(v) : qcolor(v, breaks)
-  }
+  const breaks = useMemo(() => quintiles((zones?.zones || []).filter(known).map((z) => z[L_.key])), [zones, L_])
+  const fill = (z) => (known(z) ? colorOf(L_, breaks, z[L_.key]) : '#d6d6d6')
   const style = (feat) => {
     const z = byGov[feat.properties.shapeName]
     const sel = gov === feat.properties.shapeName
@@ -95,11 +99,9 @@ export default function Zones({ f, meta, openClient, notify }) {
               <select value={layer} onChange={(e) => setLayer(e.target.value)} className="field" style={{ padding: 4 }}>
                 {Object.entries(LAYERS).map(([k, l]) => <option key={k} value={k}>{l.label}</option>)}</select></div>
             {L_.kind === 'share' && <>{[...SHARE].reverse().map(([, c, l]) => <div key={l}><i style={{ background: c }} />{l}</div>)}</>}
-            {L_.kind === 'grid' && <>{[[90, 'Très bonne ≥ 90'], [80, 'Satisfaisante 80–90'], [65, 'Dégradée 65–80'], [50, 'Fort. dégradée 50–65'], [0, 'Critique < 50']]
-              .map(([t, l]) => <div key={l}><i style={{ background: grid(t)[0] }} />{l}</div>)}</>}
-            {L_.kind === 'quintile' && <>{QCOL.map((c, i) => <div key={c}><i style={{ background: c }} />
-              {i === 0 ? `≤ ${L_.fmt(breaks[0])}` : i === 4 ? `> ${L_.fmt(breaks[3])}` : `${L_.fmt(breaks[i - 1])} – ${L_.fmt(breaks[i])}`}</div>)}
-              <div className="muted">quintiles entre gouvernorats (plus foncé = plus préoccupant)</div></>}
+            {L_.kind !== 'share' && <>{QCOL.map((c, i) => { const j = L_.worse === 'high' ? i : 4 - i; return <div key={c}><i style={{ background: c }} />
+              {j === 0 ? `≤ ${L_.fmt(breaks[0])}` : j === 4 ? `> ${L_.fmt(breaks[3])}` : `${L_.fmt(breaks[j - 1])} – ${L_.fmt(breaks[j])}`}</div> })}
+              <div className="muted">quintiles entre gouvernorats : vert = les meilleurs, rouge = les plus préoccupants</div></>}
             <div><i style={{ background: '#d6d6d6' }} />Non évalué</div>
             <div className="muted">Points = sites du gouvernorat sélectionné, couleur = score réseau /100 ({usageName} pour les clients).</div>
           </div>
@@ -120,7 +122,7 @@ export default function Zones({ f, meta, openClient, notify }) {
               <div className="kpi"><div className="v">{n0(s.critical)}</div><div className="l">alertes critiques (&lt; 50)</div></div>
               <div className="kpi"><div className="v">{pct(s.coverage)}</div><div className="l">couverture (clients mesurés)</div></div>
             </div>
-            {!gov && zones && <NationalTable zones={zones.zones} onPick={setGov} />}
+            {!gov && zones && <NationalTable zones={zones.zones} onPick={setGov} L_={L_} breaks={breaks} />}
             {gov && !zone && <div className="muted">Chargement…</div>}
             {gov && zone && <div className="grid g2">
               <div>
@@ -171,18 +173,23 @@ export default function Zones({ f, meta, openClient, notify }) {
   )
 }
 
-function NationalTable({ zones, onPick }) {
-  const z = [...zones].filter((x) => x.evaluated).sort((a, b) => b.share_below - a.share_below)
+function NationalTable({ zones, onPick, L_, breaks }) {
+  const z = zones.filter((x) => known(x) && x.evaluated).sort(worseFirst(L_))
+  const unknown = zones.find((x) => x.gov === 'inconnu')
   return (<>
-    <h3 style={{ fontSize: 14 }}>Gouvernorats classés par part de clients sous 65</h3>
+    <h3 style={{ fontSize: 14 }}>Gouvernorats classés par : {L_.label.toLowerCase()} <span className="muted">(même couleur que la carte)</span></h3>
     <div style={{ maxHeight: 360, overflow: 'auto' }}><table>
-      <thead><tr><th>Gouvernorat</th><th>Évalués</th><th>&lt; 65</th><th>Part</th><th>Score moyen</th><th>Risque churn</th></tr></thead>
-      <tbody>{z.map((x) => (
+      <thead><tr><th>Gouvernorat</th><th>{L_.short}</th><th>Évalués</th><th>&lt; 65</th>{L_.key !== 'share_below' && <th>Part &lt; 65</th>}<th>Score moyen</th><th>Risque churn</th></tr></thead>
+      <tbody>{z.map((x) => { const c = colorOf(L_, breaks, x[L_.key]); return (
         <tr key={x.gov} className="click" onClick={() => onPick(x.gov)}>
-          <td><b>{x.gov}</b></td><td>{n0(x.evaluated)}</td><td>{n0(x.impacted)}</td>
-          <td><span className="badge" style={{ background: shareColor(x.share_below) }}>{pct(x.share_below)}</span></td>
-          <td><Score v={x.score_mean} label={false} /></td><td>{pct(x.churn_risk_mean, 1)}</td></tr>))}</tbody>
-    </table></div></>)
+          <td><b>{x.gov}</b></td>
+          <td><span className="badge" style={{ background: c, color: c === '#cd3c14' ? '#fff' : '#000' }}>{L_.fmt(x[L_.key])}</span></td>
+          <td>{n0(x.evaluated)}</td><td>{n0(x.impacted)}</td>
+          {L_.key !== 'share_below' && <td>{pct(x.share_below)}</td>}
+          <td><Score v={x.score_mean} label={false} /></td><td>{pct(x.churn_risk_mean, 1)}</td></tr>) })}</tbody>
+    </table></div>
+    {unknown && <div className="muted" style={{ marginTop: 6 }}>{n0(unknown.customers)} clients sans site de rattachement connu ne sont pas cartographiés.</div>}
+  </>)
 }
 
 function SitePanel({ site, openClient }) {

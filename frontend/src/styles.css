@@ -1,7 +1,7 @@
 :root {
   --orange: #ff7900; --black: #000; --white: #fff;
-  --bg: #f4f4f4; --surface: #fff; --fg: #000; --line: #e6e6e6; --line2: #cccccc; --muted: #595959; --faint: #8f8f8f;
-  --kpi: #f4f4f4; --hover: #fff3e8; --bar: #000; --input: #fff;
+  --bg: #ffffff; --surface: #fff; --fg: #000; --line: #dddddd; --line2: #c4c4c4; --muted: #595959; --faint: #8f8f8f;
+  --kpi: #f6f6f6; --hover: #fff3e8; --bar: #000; --input: #fff;
   --vgood: #238636; --good: #50be87; --warn: #ffcc00; --bad: #ff7900; --crit: #cd3c14; --ne: #d6d6d6;
   font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   color: var(--fg); background: var(--bg);
