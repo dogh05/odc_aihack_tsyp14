@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from config import LOT, OUT
+from t3_proxy import build_pairs, score_pairs
 
 CAND = OUT + "candidates/"
 
@@ -33,14 +34,8 @@ def formula(notes, weights):
 def main():
     os.makedirs(CAND, exist_ok=True)
     df = pd.read_csv(OUT + "t3_notes.csv", low_memory=False)
-    con = duckdb.connect()
-    y = con.execute(f"""SELECT msisdn, max(CASE WHEN TRY_CAST(churn_max AS DOUBLE) > 0 OR TRY_CAST(churn_mobile AS DOUBLE) > 0
-                                          THEN 1 ELSE 0 END) AS churn_oct
-                        FROM read_csv('{LOT}bss/*.csv', header=true, all_varchar=true, union_by_name=true, ignore_errors=true)
-                        WHERE TRY_CAST(month AS INT) = 202610 GROUP BY msisdn""").df()
-    df = df.merge(y, on="msisdn", how="left")
-    lab = df["churn_oct"]
-    print(f"proxy: October churn known for {lab.notna().mean():.1%} of T3 customers, rate {lab.mean():.2%}")
+    pairs = build_pairs(df)
+    print(f"matched proxy: {len(pairs) // 2:,} pairs (October churner + non-churner, same product / offer / tenure / traffic)")
 
     n = pd.DataFrame({k: df[f"note_{k}"] for k in ["contacts", "latency", "voice", "throughput", "retrans", "loss",
                                                      "messaging", "network", "incidents"]})
@@ -62,22 +57,33 @@ def main():
         variants["F_octnov_power4"] = 100 * (formula(n, {"contacts_octnov": 45, "latency": 30, "voice": 25}) / 100) ** 4
         for k in ["contacts_octnov", "contacts_late"]:  # single-parameter probes for the leaderboard
             variants[f"probe_{k}"] = n[k].astype(float)
-    for k in ["loss", "messaging"]:
+    for k in ["loss", "messaging", "contacts", "latency", "voice"]:
         variants[f"probe_{k}"] = n[k].fillna(n[k].mean())
+    if os.path.exists(OUT + "t3_probes_notes.csv"):  # new indicators (t3_probes.py), alone and added to v2
+        pn = df[["msisdn"]].merge(pd.read_csv(OUT + "t3_probes_notes.csv").drop(columns=["product"]), on="msisdn", how="left")
+        for k in pn.columns.drop("msisdn"):
+            n[k] = pn[k].values
+            if n[k].notna().any() and n[k].std() > 0:
+                variants[f"probe_{k}"] = n[k].fillna(n[k].mean())
+                variants[f"v2_plus_{k}_20"] = formula(n, {**v2, k: 20})
 
     rows = []
-    ok = lab.notna()
     for name, s in variants.items():
-        # the leaderboard flips the sign: higher = better = churners low
-        pear = -np.corrcoef(s[ok], lab[ok])[0, 1] if s[ok].std() > 0 else 0.0
-        spear = -pd.Series(s[ok]).rank().corr(lab[ok].rank()) if s[ok].std() > 0 else 0.0
+        pear, spear = score_pairs(pairs, df["msisdn"], s)  # sign flipped like the leaderboard: higher = better
         rows.append((name, pear, spear, (s < 65).mean()))
         pd.DataFrame({"msisdn": df["msisdn"], "score": s.round(2)}).to_csv(CAND + f"t3_{name}.csv", index=False)
     t = pd.DataFrame(rows, columns=["variant", "proxy_pearson", "proxy_spearman", "share_below_65"])
     t = t.sort_values("proxy_pearson", ascending=False)
-    print("\nVariants ranked by the October-churn proxy (higher = better; v2_reference = leaderboard 0.102):")
+    print("\nVariants ranked by the MATCHED October proxy (higher = better; leaderboard: v2 0.102, contacts +0.083, latency +0.043, voice +0.041):")
     print(t.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
-    ref = t.set_index("variant").loc["v2_reference", "proxy_pearson"]
+    ti = t.set_index("variant")["proxy_pearson"]
+    known = {"v2_reference": 0.102, "probe_contacts": 0.083, "probe_latency": 0.043, "probe_voice": 0.041}
+    agree = sum(np.sign(ti.get(k, 0)) == 1 for k in known)
+    print(f"\nSANITY CHECK - proxy vs known leaderboard results: {agree}/4 agree in sign "
+          + ", ".join(f"{k} {ti.get(k, float('nan')):+.3f} (LB {v:+.3f})" for k, v in known.items()))
+    print(">> proxy " + ("CREDIBLE: use the ranking below to choose the uploads" if agree >= 3 else
+                         "NOT credible: do not trust the ranking, rely on leaderboard probes"))
+    ref = ti["v2_reference"]
     better = t[(t["proxy_pearson"] > ref + 0.003) & ~t["variant"].str.startswith("probe")]
     print("\n>> upload first:", ", ".join(f"t3_{v}.csv" for v in better["variant"].head(3)) or "none beats v2 on the proxy")
 
