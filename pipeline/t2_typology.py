@@ -41,6 +41,9 @@ allc = allc.dropna(subset=["t"]).sort_values(["msisdn", "t"])
 # history of the customer strictly before the contact
 step("Contact history features...")
 hist = allc[["msisdn", "t"]].copy()
+# a contact in the full complaints file but in neither T2 train nor test is an "autre" contact
+# (information, IVR, admin): the task leaves them out, but they are part of the customer's story before a contact
+hist["autre"] = (~allc["contact_id"].isin(task["contact_id"])).values
 X = task[["contact_id", "msisdn", "t"]].copy()
 X["_ord"] = np.arange(len(X))
 m = X.merge(hist, on="msisdn", how="left", suffixes=("", "_h"))
@@ -49,11 +52,20 @@ m["prev"] = dt_days > 0
 for w in (1, 7, 30, 3650):
     m[f"n_prev_{w}d"] = m["prev"] & (dt_days <= w)
 m["gap"] = dt_days.where(m["prev"])
+for kind, mask in (("autre", m["autre"] == True), ("scope", m["autre"] == False)):  # noqa: E712
+    for w in (1, 7, 30):
+        m[f"n_prev_{kind}_{w}d"] = m["prev"] & mask & (dt_days <= w)
+    m[f"gap_{kind}"] = dt_days.where(m["prev"] & mask)
 g = m.groupby("_ord")
 H = g[[f"n_prev_{w}d" for w in (1, 7, 30, 3650)]].sum()
 H["days_since_prev"] = g["gap"].min()
 H["hours_since_prev"] = 24 * H["days_since_prev"]
 H["n_same_day_before"] = g["n_prev_1d"].sum()
+for kind in ("autre", "scope"):
+    for w in (1, 7, 30):
+        H[f"n_prev_{kind}_{w}d"] = g[f"n_prev_{kind}_{w}d"].sum()
+    H[f"hours_since_prev_{kind}"] = 24 * g[f"gap_{kind}"].min()
+H["minutes_since_prev"] = 1440 * H["days_since_prev"]
 H = H.rename(columns={"n_prev_3650d": "n_prev_all"})
 X = X.join(H, on="_ord")
 
@@ -66,7 +78,9 @@ F["month"] = task["t"].dt.month
 F["mois_crm_lag"] = (pd.to_numeric(task["mois_crm"], errors="coerce") % 100) - F["month"]
 F["plusieurs_lignes"] = pd.to_numeric(task["plusieurs_lignes"], errors="coerce")
 F["site_mentionne"] = task["site_mentionne"].notna().astype(int)
-for c in ["n_prev_1d", "n_prev_7d", "n_prev_30d", "n_prev_all", "days_since_prev", "hours_since_prev"]:
+for c in ["n_prev_1d", "n_prev_7d", "n_prev_30d", "n_prev_all", "days_since_prev", "hours_since_prev",
+          "minutes_since_prev"] + [f"n_prev_{k}_{w}d" for k in ("autre", "scope") for w in (1, 7, 30)] + \
+         ["hours_since_prev_autre", "hours_since_prev_scope"]:
     F[c] = X[c].values
 F["minute_of_day"] = task["t"].dt.hour * 60 + task["t"].dt.minute
 F["is_weekend"] = (task["t"].dt.weekday >= 5).astype(int)
@@ -165,7 +179,7 @@ gkf = GroupKFold(n_splits=5)
 SEEDS = [int(x) for x in os.environ.get("T2_SEEDS", "42").split(",")]
 if os.environ.get("T2_LR"):
     params["learning_rate"] = float(os.environ["T2_LR"])
-EXPERIMENT = len(SEEDS) > 1 or bool(os.environ.get("T2_LR"))  # experiments never touch the official outputs
+EXPERIMENT = len(SEEDS) > 1 or bool(os.environ.get("T2_LR")) or os.environ.get("T2_EXPERIMENT") == "1"  # experiments never touch the official outputs
 for f, (a, b) in enumerate(gkf.split(Xtr, y, groups=train["msisdn"])):
     for seed in SEEDS:
         mdl = lgb.train({**params, "seed": seed}, lgb.Dataset(Xtr.iloc[a], y[a]), 4000,
