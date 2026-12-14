@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Reproduces every result from the S3 data: features, models, submissions, app tables.
-#   ./run_all.sh            all steps          ./run_all.sh t1        one step (t1 t2 t3 qos app)
+#   ./run_all.sh            all steps          ./run_all.sh t1        one step (qos t1 t2 t3 app)
+#   ./run_all.sh lab t2lab  score experiments -> outputs/candidates/ (never overwrite the submissions)
 set -euo pipefail
 cd "$(dirname "$0")"
 PY="${PY:-$HOME/.venvs/odc-hackathon/bin/python}"
@@ -12,6 +13,8 @@ for s in $STEPS; do
     t2)  $PY pipeline/t2_typology.py ;;
     t3)  $PY pipeline/t3_features.py && $PY pipeline/t3_score.py ;;
     qos) $PY pipeline/qos_network.py ;;
+    lab)   $PY pipeline/t1_experiments.py && $PY pipeline/t3_experiments.py ;;      # candidates, ranked locally
+    t2lab) T2_SEEDS=42,7,2026 $PY pipeline/t2_typology.py ;;                      # T2 3-seed candidate
     app) [ -f app_data/tun_adm1.geojson ] || bash scripts/fetch_geo.sh; $PY pipeline/build_app_data.py ;;
     *)   echo "unknown step $s"; exit 1 ;;
   esac

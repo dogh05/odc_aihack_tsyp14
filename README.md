@@ -86,6 +86,11 @@ November churn. Kept (positive): **contacts with Orange in November 45 %** (+0.0
 users, not unhappy ones): web −0.058, TCP retransmissions −0.037, throughput −0.032, site incidents −0.032, site busy
 hours −0.019. The formula reaches 0.102 (Pearson, public) vs 0.051 for the first 12-parameter version.
 
+**Experiments (score lab).** `./run_all.sh lab t2lab` writes candidate submissions to `outputs/candidates/` and ranks
+them locally before any upload: T1 with the same 5-fold CV protocol as the first model (comparable numbers), T2 with the
+cross-fitted F1 (3 seeds), T3 with a proxy label (October churn of the same customers). Experiments never overwrite the
+submitted files, models or metrics.
+
 **M2 · network score per site.** Each daily 4G/5G KPI of each cell is rated with the dictionary thresholds
 (throughput units corrected: 4G daily in Mbit/s, 5G daily in kbit/s); site-day score = mean of its cells; probable cause
 = KPI family with the most "bad" ratings (débit, accessibilité, maintien, saturation, couverture radio); recurrence =
@@ -93,6 +98,10 @@ weeks < 80 among the last 4. National 4-week forecast = linear trend on the last
 
 **M10 · priority.** Customers: `0.4 × churn-risk percentile + 0.4 × (1 − QoE/100) + 0.2 × usage-value percentile`.
 Sites: `customers with QoE < 65 × (1 + 10 × mean churn risk) × (1 + 0.25 × degraded weeks)`.
+
+**T1 submitted.** Rank blend `0.6 × first model (September snapshot, CV 0.482, leaderboard 0.539) + 0.4 × monthly
+snapshots model` → leaderboard **0.551**: two models with different errors average out (`t1_v1.py`, `t1_churn.py`,
+`t1_blend.py`; `./run_all.sh t1` rebuilds exactly this file).
 
 **Agent.** Amazon Nova Lite (Bedrock) with tools over `backend/store.py` — the same functions as the screens — so
 every number it gives is computed and returned with its source; it is instructed never to invent one.

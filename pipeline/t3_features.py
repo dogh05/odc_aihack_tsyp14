@@ -166,9 +166,12 @@ step(f"   incident dates parsed: {n_inc_parsed}/{n_inc_rows}")
 step("5/5 Customer contacts in November...")
 con.execute(f"""
 CREATE TABLE contacts AS
-SELECT msisdn, count(*) AS contacts_nov
+SELECT msisdn,
+  count(*) FILTER (WHERE mois_crm = '202611' OR creation_date LIKE '2026-11%') AS contacts_nov,
+  count(*) FILTER (WHERE mois_crm = '202610' OR creation_date LIKE '2026-10%') AS contacts_oct,
+  count(*) FILTER (WHERE creation_date >= '2026-11-15') AS contacts_late_nov
 FROM {src(L + 'reclamations/*.csv')}
-WHERE mois_crm = '202611' OR creation_date LIKE '2026-11%'
+WHERE mois_crm IN ('202610', '202611') OR creation_date LIKE '2026-10%' OR creation_date LIKE '2026-11%'
 GROUP BY msisdn
 """)
 
@@ -178,7 +181,8 @@ con.register("cust", cust)
 df = con.execute("""
 SELECT c.*, h.site_code, up.* EXCLUDE (msisdn), v.* EXCLUDE (msisdn),
        sn.network_n, sn.network_good, sn.site_down_hours,
-       coalesce(i.incidents_n, 0) AS incidents_n, coalesce(ct.contacts_nov, 0) AS contacts_nov
+       coalesce(i.incidents_n, 0) AS incidents_n, coalesce(ct.contacts_nov, 0) AS contacts_nov,
+       coalesce(ct.contacts_oct, 0) AS contacts_oct, coalesce(ct.contacts_late_nov, 0) AS contacts_late_nov
 FROM cust c
 LEFT JOIN home h USING (msisdn)
 LEFT JOIN up USING (msisdn)

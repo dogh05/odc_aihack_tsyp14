@@ -161,14 +161,21 @@ oof = np.zeros((len(Xtr), len(classes)))
 pte = np.zeros((len(Xte), len(classes)))
 imp = pd.Series(0.0, index=Xtr.columns)
 gkf = GroupKFold(n_splits=5)
+# T2_SEEDS="42,7,2026" averages several seeds per fold (less variance); T2_LR overrides the learning rate.
+SEEDS = [int(x) for x in os.environ.get("T2_SEEDS", "42").split(",")]
+if os.environ.get("T2_LR"):
+    params["learning_rate"] = float(os.environ["T2_LR"])
+EXPERIMENT = len(SEEDS) > 1 or bool(os.environ.get("T2_LR"))  # experiments never touch the official outputs
 for f, (a, b) in enumerate(gkf.split(Xtr, y, groups=train["msisdn"])):
-    mdl = lgb.train(params, lgb.Dataset(Xtr.iloc[a], y[a]), 2000,
-                    valid_sets=[lgb.Dataset(Xtr.iloc[b], y[b])],
-                    callbacks=[lgb.early_stopping(100, verbose=False)])
-    oof[b] = mdl.predict(Xtr.iloc[b], num_iteration=mdl.best_iteration)
-    pte += mdl.predict(Xte, num_iteration=mdl.best_iteration) / 5
-    imp += pd.Series(mdl.feature_importance("gain"), index=Xtr.columns)
-    mdl.save_model(MODELS + f"t2_lgbm_fold{f}.txt")
+    for seed in SEEDS:
+        mdl = lgb.train({**params, "seed": seed}, lgb.Dataset(Xtr.iloc[a], y[a]), 4000,
+                        valid_sets=[lgb.Dataset(Xtr.iloc[b], y[b])],
+                        callbacks=[lgb.early_stopping(100, verbose=False)])
+        oof[b] += mdl.predict(Xtr.iloc[b], num_iteration=mdl.best_iteration) / len(SEEDS)
+        pte += mdl.predict(Xte, num_iteration=mdl.best_iteration) / (5 * len(SEEDS))
+        imp += pd.Series(mdl.feature_importance("gain"), index=Xtr.columns)
+    if not EXPERIMENT:
+        mdl.save_model(MODELS + f"t2_lgbm_fold{f}.txt")
     pred_b = np.where(classes[oof[b].argmax(1)] == "RARE", top, classes[oof[b].argmax(1)])
     step(f"  fold {f}: weighted F1 = {f1_score(codes[b], pred_b, average='weighted'):.4f} "
          f"({mdl.best_iteration} trees)")
@@ -217,16 +224,24 @@ const = f1_score(codes, np.full(len(codes), top), average="weighted")
 print(f"\nCross-validated weighted F1 (honest): {f1_cv:.4f}   (always '{top}' = {const:.4f})")
 
 sub = pd.DataFrame({"contact_id": test["contact_id"], "typologie": decode(pte)})
-sub.to_csv(OUT + "submission_t2.csv", index=False)
-pd.concat([pd.DataFrame({"contact_id": train["contact_id"], "msisdn": train["msisdn"], "creation_date": train["creation_date"],
+if EXPERIMENT:  # never overwrite the submitted file with an experiment
+    os.makedirs(OUT + "candidates", exist_ok=True)
+    name = f"t2_seeds{len(SEEDS)}_lr{params['learning_rate']}_f1_{f1_cv:.4f}.csv"
+    sub.to_csv(OUT + "candidates/" + name, index=False)
+    print(f">> EXPERIMENT saved to outputs/candidates/{name} (current submission_t2.csv untouched)")
+else:
+    sub.to_csv(OUT + "submission_t2.csv", index=False)
+if not EXPERIMENT:
+  pd.concat([pd.DataFrame({"contact_id": train["contact_id"], "msisdn": train["msisdn"], "creation_date": train["creation_date"],
                          "pred_code": decode(oof), "proba": oof.max(1), "true_code": codes, "set": "train"}),
            pd.DataFrame({"contact_id": test["contact_id"], "msisdn": test["msisdn"], "creation_date": test["creation_date"],
                          "pred_code": decode(pte), "proba": pte.max(1), "true_code": None, "set": "test"})]
           ).to_csv(OUT + "t2_preds_all.csv", index=False)
-np.save(MODELS + "t2_classes.npy", classes)
-np.save(MODELS + "t2_scale.npy", scale)
 imp = (imp / imp.sum()).sort_values(ascending=False)
-save_metrics("t2", {"model": "LightGBM multiclass, 5 folds grouped by customer", "test_period": "out-of-fold (customer-disjoint)",
+if not EXPERIMENT:
+  np.save(MODELS + "t2_classes.npy", classes)
+  np.save(MODELS + "t2_scale.npy", scale)
+  save_metrics("t2", {"model": "LightGBM multiclass, 5 folds grouped by customer", "test_period": "out-of-fold (customer-disjoint)",
                     "weighted_f1": round(f1_cv, 4), "weighted_f1_argmax": round(base_f1, 4), "decision": "tuned" if use_tuned else "argmax", "baseline_constant": round(const, 4),
                     "classes": int(len(classes)), "top_features": {k: round(v, 3) for k, v in imp.head(10).items()}})
 print(f"Saved {OUT}submission_t2.csv ({len(sub):,} rows)")
