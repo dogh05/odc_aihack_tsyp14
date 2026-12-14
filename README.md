@@ -11,7 +11,7 @@ dashboard, AI agent) that turns them into a prioritised action plan.
 
 | EC2 instance (name) | Instance ID | Code folder | Data folder |
 |---|---|---|---|
-| `<WORKSPACE_NAME>` | `<i-XXXXXXXXXXXXXXXXX>` | `/home/ec2-user/odc-aihack` | `/home/ec2-user/cxpulse/data` (synced from S3) |
+| `<WORKSPACE_NAME>` | `<i-XXXXXXXXXXXXXXXXX>` | `/home/ec2-user/odc_aihack_tsyp14` | `/home/ec2-user/cxpulse/data` (synced from S3) |
 
 Workspace: Service Catalog *Orange AI Hackathon - Workspace* v5, Amazon Linux 2023, r6i.xlarge (4 vCPU, 32 GB), 100 GiB.
 
@@ -19,7 +19,7 @@ Workspace: Service Catalog *Orange AI Hackathon - Workspace* v5, Amazon Linux 20
 
 ```bash
 # 1. code
-git clone https://github.com/ferbouazizi/odc-aihack.git ~/odc-aihack && cd ~/odc-aihack
+git clone https://github.com/dogh05/odc_aihack_tsyp14.git ~/odc_aihack_tsyp14 && cd ~/odc_aihack_tsyp14
 ~/.venvs/odc-hackathon/bin/python -m pip install -r requirements.txt
 
 # 2. data: s3://odc-hackathon-tn-2026-assets/Data/{competition,lot_teams}/  ->  ~/cxpulse/data  (~23 GB, EC2 only)
