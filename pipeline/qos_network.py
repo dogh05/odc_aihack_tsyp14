@@ -79,7 +79,7 @@ def main():
 
     nat = con.execute("SELECT day AS date, tech, avg(score) AS score, count(*) AS sites FROM sd GROUP BY ALL ORDER BY 1").df()
     nat.to_csv(OUT + "qos_national_daily.csv", index=False)
-    con.execute(f"""COPY (SELECT site_code, day, avg(score) AS score,
+    con.execute("""COPY (SELECT site_code, day, avg(score) AS score,
                     """ + ", ".join(f"sum(bad_{f}) / sum(n) AS bad_{f}" for f in FAMILIES) + f"""
                     FROM sd GROUP BY ALL) TO '{OUT}qos_site_daily.csv.gz' (HEADER, COMPRESSION gzip)""")
     wk = con.execute("""SELECT site_code, date_trunc('week', day) AS week, tech, avg(score) AS score

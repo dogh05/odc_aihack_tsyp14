@@ -8,7 +8,6 @@ Run:         python pipeline/t3_features.py   (or run_all.sh)
 Output:      outputs/t3_notes.csv  (one row per customer of customers.csv)
 Prints only aggregated statistics (no customer rows).
 """
-import os
 import time
 
 import duckdb

@@ -8,11 +8,10 @@ Outputs: outputs/candidates/t3_<variant>.csv + a table (proxy Pearson, Spearman)
 """
 import os
 
-import duckdb
 import numpy as np
 import pandas as pd
 
-from config import LOT, OUT
+from config import OUT
 from t3_proxy import build_pairs, score_pairs
 
 CAND = OUT + "candidates/"
