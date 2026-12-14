@@ -256,7 +256,8 @@ if not EXPERIMENT:
   np.save(MODELS + "t2_classes.npy", classes)
   np.save(MODELS + "t2_scale.npy", scale)
   save_metrics("t2", {"model": "LightGBM multiclass, 5 folds grouped by customer", "test_period": "out-of-fold (customer-disjoint)",
-                    "weighted_f1": round(f1_cv, 4), "weighted_f1_argmax": round(base_f1, 4), "decision": "tuned" if use_tuned else "argmax", "baseline_constant": round(const, 4),
+                    "weighted_f1": round(f1_cv, 4), "leaderboard_public": {"v1_baseline": 0.339, "v2_network_bss": 0.3555,
+                    "v3_autre_contacts_history": 0.3582}, "weighted_f1_argmax": round(base_f1, 4), "decision": "tuned" if use_tuned else "argmax", "baseline_constant": round(const, 4),
                     "classes": int(len(classes)), "top_features": {k: round(v, 3) for k, v in imp.head(10).items()}})
 print(f"Saved {OUT}submission_t2.csv ({len(sub):,} rows)")
 print("\nPredicted code shares (test):")

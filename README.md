@@ -70,11 +70,14 @@ is scored on October (never seen) → PR-AUC in `models/metrics.json`. Final mod
 **T2 · typology of a contact.** Only information dated before `creation_date`: the contact (product, time, flags),
 the customer's earlier contacts (counts, hours since the previous one), the BSS of the previous month (status and
 offer changes, usage / recharge / SOS trends), incidents on the home and on the mentioned site in the 7 previous days,
-and the **network state of those sites in the 3 days before** (daily QoS score and share of bad KPIs per family from
+the customer's earlier contacts split into **"autre" contacts** (present in the full complaints file but outside the
+task: information, IVR, admin) and in-scope ones, with the minutes since the previous contact, and the **network state
+of those sites in the 3 days before** (daily QoS score and share of bad KPIs per family from
 `qos_network.py` — it separates "slowness" from "connection failure"). LightGBM multiclass, 5 folds grouped by
 customer. Weighted F1 penalises always answering the majority code, so class probabilities are rescaled by factors
 tuned on out-of-fold predictions; the published F1 is **cross-fitted** (factors tuned on folds 0-2, measured on 3-4
-and the reverse), never the in-sample tuned value.
+and the reverse), never the in-sample tuned value. Leaderboard: 0.339 → 0.3555 (network + BSS) → **0.3582** ("autre"
+contact history).
 
 **T3 · QoE score /100 (no ML).** For each customer, every data session, call and busy hour is rated good / degraded /
 bad with explicit thresholds (e.g. TCP RTT `dl_rtt_us` ≤ 150 ms mobile / 80 ms Maxbox is good — `dl_delay_ms` is not a
