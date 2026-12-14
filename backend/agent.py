@@ -90,7 +90,20 @@ class Agent:
         return {"metrics": self.st.metrics, "source": "models/metrics.json"}
 
     def ask(self, history, question, max_rounds=6):
-        msgs = [{"role": h["role"], "content": [{"text": h["text"]}]} for h in history[-6:] if h.get("text")]
+        # Bedrock: the conversation must start with "user" and alternate user / assistant
+        msgs = []
+        for h in history[-8:]:
+            role, text = h.get("role"), str(h.get("text") or "").strip()
+            if role not in ("user", "assistant") or not text:
+                continue
+            if msgs and msgs[-1]["role"] == role:
+                msgs[-1]["content"][0]["text"] += "\n" + text
+            else:
+                msgs.append({"role": role, "content": [{"text": text[:4000]}]})
+        while msgs and msgs[0]["role"] != "user":
+            msgs.pop(0)
+        if msgs and msgs[-1]["role"] == "user":
+            msgs.pop()
         msgs.append({"role": "user", "content": [{"text": question}]})
         cfg = {"tools": [{"toolSpec": {"name": n, "description": d, "inputSchema": {"json": {
             "type": "object", "properties": {k: {"type": "integer" if k == "n" else "string", "description": v}

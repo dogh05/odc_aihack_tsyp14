@@ -26,7 +26,7 @@ git clone https://github.com/dogh05/odc_aihack_tsyp14.git ~/odc_aihack_tsyp14 &&
 bash scripts/sync_data.sh
 
 # 3. every result (features, models, submissions, app tables) — about 15 min
-./run_all.sh                 # order t1 qos t2 t3 app; or one step: ./run_all.sh t2
+./run_all.sh                 # order qos t1 t2 t3 app; or one step: ./run_all.sh t2
 
 # 4. web app (React build + FastAPI on one port)
 bash scripts/start_app.sh    # then open http://localhost:8000 (VS Code forwards port 8000)
@@ -62,7 +62,7 @@ models/     metrics.json — each model's performance on its test period (rules:
 **T1 · churn (October).** Churn is a monthly, reversible event, so the same question is asked every month: snapshots
 June, July, August (features from data ≤ month *c*, label = churn in *c+1*, all customers) plus September (label =
 `churn_oct`). Features: last month, 3-month and full-history means, trends (usage, recharges, SOS), past churn months,
-status changes, tenure, contacts with Orange before the cut-off. **Test period:** a model trained on June–August only
+status changes, tenure, contacts with Orange before the cut-off, and the home site's network score (cut-off month, 3-month mean, worst day) and incidents. **Test period:** a model trained on June–August only
 is scored on October (never seen) → PR-AUC in `models/metrics.json`. Final model: all snapshots.
 
 **T2 · typology of a contact.** Only information dated before `creation_date`: the contact (product, time, flags),

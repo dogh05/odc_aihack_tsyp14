@@ -123,6 +123,7 @@ export default function Zones({ f, meta, openClient, notify }) {
               <div className="kpi"><div className="v">{pct(s.coverage)}</div><div className="l">couverture (clients mesurés)</div></div>
             </div>
             {!gov && zones && <NationalTable zones={zones.zones} onPick={setGov} L_={L_} breaks={breaks} />}
+            {gov && zones && <GovStats z={byGov[gov]} all={zones.zones} L_={L_} breaks={breaks} />}
             {gov && !zone && <div className="muted">Chargement…</div>}
             {gov && zone && <div className="grid g2">
               <div>
@@ -173,23 +174,53 @@ export default function Zones({ f, meta, openClient, notify }) {
   )
 }
 
+const COLS = (L_) => [['Évalués', (x) => n0(x.evaluated)], ['< 65', (x) => n0(x.impacted)], ['Part < 65', (x) => pct(x.share_below)],
+  ['Score moyen', (x) => <Score v={x.score_mean} label={false} />], ['Réseau', (x) => f1(x.qos_mean)],
+  ['Récl./1000', (x) => f1(x.complaints_per_1000)], ['Risque churn', (x) => pct(x.churn_risk_mean, 1)]]
+  .filter(([h]) => h !== L_.short && !(L_.key === 'share_below' && h === 'Part < 65') && !(L_.key === 'qos_mean' && h === 'Réseau')
+    && !(L_.key === 'complaints_per_1000' && h === 'Récl./1000') && !(L_.key === 'churn_risk_mean' && h === 'Risque churn'))
+
+function LayerBadge({ x, L_, breaks }) {
+  const c = colorOf(L_, breaks, x[L_.key])
+  return <span className="badge" style={{ background: c, color: c === '#cd3c14' ? '#fff' : '#000' }}>{L_.fmt(x[L_.key])}</span>
+}
+
+const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
 function NationalTable({ zones, onPick, L_, breaks }) {
-  const z = zones.filter((x) => known(x) && x.evaluated).sort(worseFirst(L_))
+  const [q, setQ] = useState('')
+  const ranked = zones.filter((x) => known(x) && x.evaluated).sort(worseFirst(L_))
+  const z = ranked.filter((x) => norm(x.gov).includes(norm(q)))
   const unknown = zones.find((x) => x.gov === 'inconnu')
   return (<>
-    <h3 style={{ fontSize: 14 }}>Gouvernorats classés par : {L_.label.toLowerCase()} <span className="muted">(même couleur que la carte)</span></h3>
+    <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+      <h3 style={{ fontSize: 14, margin: 0 }}>Gouvernorats classés par : {L_.label.toLowerCase()} <span className="muted">(même couleur que la carte)</span></h3>
+      <input className="field" style={{ width: 230, padding: 6 }} placeholder="Rechercher un gouvernorat…" value={q}
+        onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && z.length >= 1 && onPick(z[0].gov)} />
+    </div>
     <div style={{ maxHeight: 360, overflow: 'auto' }}><table>
-      <thead><tr><th>Gouvernorat</th><th>{L_.short}</th><th>Évalués</th><th>&lt; 65</th>{L_.key !== 'share_below' && <th>Part &lt; 65</th>}<th>Score moyen</th><th>Risque churn</th></tr></thead>
-      <tbody>{z.map((x) => { const c = colorOf(L_, breaks, x[L_.key]); return (
+      <thead><tr><th>#</th><th>Gouvernorat</th><th>{L_.short}</th>{COLS(L_).map(([h]) => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{z.map((x) => (
         <tr key={x.gov} className="click" onClick={() => onPick(x.gov)}>
-          <td><b>{x.gov}</b></td>
-          <td><span className="badge" style={{ background: c, color: c === '#cd3c14' ? '#fff' : '#000' }}>{L_.fmt(x[L_.key])}</span></td>
-          <td>{n0(x.evaluated)}</td><td>{n0(x.impacted)}</td>
-          {L_.key !== 'share_below' && <td>{pct(x.share_below)}</td>}
-          <td><Score v={x.score_mean} label={false} /></td><td>{pct(x.churn_risk_mean, 1)}</td></tr>) })}</tbody>
+          <td className="muted">{ranked.indexOf(x) + 1}</td><td><b>{x.gov}</b></td><td><LayerBadge x={x} L_={L_} breaks={breaks} /></td>
+          {COLS(L_).map(([h, f]) => <td key={h}>{f(x)}</td>)}</tr>))}
+        {z.length === 0 && <tr><td colSpan={10} className="muted">Aucun gouvernorat ne correspond à « {q} ».</td></tr>}</tbody>
     </table></div>
-    {unknown && <div className="muted" style={{ marginTop: 6 }}>{n0(unknown.customers)} clients sans site de rattachement connu ne sont pas cartographiés.</div>}
+    <div className="muted" style={{ marginTop: 6 }}>Tapez un nom puis Entrée pour l'ouvrir · # = rang (1 = le plus préoccupant sur la couche choisie).
+      {unknown && ` ${n0(unknown.customers)} clients sans site connu ne sont pas cartographiés.`}</div>
   </>)
+}
+
+function GovStats({ z, all, L_, breaks }) {
+  if (!z) return null
+  const ranked = all.filter((x) => known(x) && x.evaluated).sort(worseFirst(L_))
+  const rank = ranked.findIndex((x) => x.gov === z.gov) + 1
+  return (<div style={{ marginBottom: 14 }}>
+    <h3 style={{ fontSize: 14 }}>Statistiques de {z.gov} <span className="muted">· rang {rank} / {ranked.length} sur « {L_.label.toLowerCase()} »</span></h3>
+    <table><thead><tr><th>Gouvernorat</th><th>{L_.short}</th>{COLS(L_).map(([h]) => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody><tr style={{ background: 'var(--hover)' }}><td><b>{z.gov}</b></td><td><LayerBadge x={z} L_={L_} breaks={breaks} /></td>
+        {COLS(L_).map(([h, f]) => <td key={h}>{f(z)}</td>)}</tr></tbody></table>
+  </div>)
 }
 
 function SitePanel({ site, openClient }) {

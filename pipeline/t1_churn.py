@@ -9,6 +9,7 @@ Final model: all snapshots, then scores the test customers (features up to Septe
 
 Outputs: outputs/submission_t1.csv, outputs/t1_scores_all.csv, models/t1_lgbm.txt, metrics.json["t1"]
 """
+import os
 import warnings
 
 import lightgbm as lgb
@@ -36,7 +37,21 @@ def next_month(c):
     return c + 89 if c % 100 == 12 else c + 1
 
 
-def features(bss, contacts, cutoff):
+def site_monthly():
+    """Network quality of every site per month (qos_network.py) and incidents per site-month: home-site signals."""
+    net = None
+    if os.path.exists(OUT + "qos_site_daily.csv.gz"):
+        q = pd.read_csv(OUT + "qos_site_daily.csv.gz")
+        q["month"] = pd.to_datetime(q["day"]).dt.strftime("%Y%m").astype(int)
+        net = q.groupby(["site_code", "month"]).agg(qos=("score", "mean"), qos_worst_day=("score", "min")).reset_index()
+    inc = pd.read_csv(LOT + "incidents/incidents_sites_2026.csv")
+    inc["month"] = pd.to_datetime(inc["date_debut"], errors="coerce", format="mixed").dt.strftime("%Y%m")
+    inc = inc.dropna(subset=["month"]).assign(month=lambda d: d["month"].astype(int))
+    inc = inc.groupby(["site_code", "month"])["incident_id"].nunique().rename("incidents").reset_index()
+    return net, inc
+
+
+def features(bss, contacts, cutoff, net=None, inc=None):
     """One row per customer, using only months <= cutoff and contacts before the end of the cutoff month."""
     b = bss[bss["month"] <= cutoff]
     ci = midx(cutoff)
@@ -72,6 +87,22 @@ def features(bss, contacts, cutoff):
     F["days_since_contact"] = age.groupby(k["msisdn"]).min()
     for c in ["contacts_30d", "contacts_90d", "contacts_all"]:
         F[c] = F[c].fillna(0)
+    # home site network quality and incidents (cutoff month and the 3 months up to it)
+    home = last["site"].rename("site_code").reset_index()
+    if net is not None:
+        n = net[(midx(net["month"]) <= midx(cutoff)) & (midx(net["month"]) > midx(cutoff) - 3)]
+        cur = n[n["month"] == cutoff].set_index("site_code")
+        m3 = n.groupby("site_code")[["qos", "qos_worst_day"]].agg({"qos": "mean", "qos_worst_day": "min"})
+        h = home.join(cur[["qos", "qos_worst_day"]].add_prefix("site_last_"), on="site_code")
+        h = h.join(m3.add_prefix("site_3m_"), on="site_code").set_index("msisdn")
+        for c in ["site_last_qos", "site_last_qos_worst_day", "site_3m_qos", "site_3m_qos_worst_day"]:
+            F[c] = h[c]
+        F["site_qos_drop"] = F["site_last_qos"] - F["site_3m_qos"]
+    if inc is not None:
+        i_cur = inc[inc["month"] == cutoff].set_index("site_code")["incidents"]
+        i_3m = inc[(midx(inc["month"]) <= midx(cutoff)) & (midx(inc["month"]) > midx(cutoff) - 3)].groupby("site_code")["incidents"].sum()
+        F["site_incidents_last"] = home.set_index("msisdn")["site_code"].map(i_cur).fillna(0)
+        F["site_incidents_3m"] = home.set_index("msisdn")["site_code"].map(i_3m).fillna(0)
     return F
 
 
@@ -94,6 +125,8 @@ def main():
                                       usecols=["msisdn", "creation_date"]) for p in ("mobile", "maxbox")])
     contacts["t"] = pd.to_datetime(contacts["creation_date"], errors="coerce", format="mixed")
     contacts = contacts.dropna(subset=["t"])
+    net, inc = site_monthly()
+    step("home-site network features: " + ("on" if net is not None else "off (run ./run_all.sh qos first)"))
     cats = {c: pd.Categorical(bss[c].dropna().astype(str).unique()).categories for c in CAT}
     for c in CAT:
         bss[c] = bss[c].astype(str).where(bss[c].notna())
@@ -104,10 +137,10 @@ def main():
         nxt = bss[bss["month"] == next_month(c)][["msisdn", "churn_any"]]
         present = bss[bss["month"] <= c]["msisdn"].unique()
         nxt = nxt[nxt["msisdn"].isin(present)]
-        F = features(bss, contacts, c)
+        F = features(bss, contacts, c, net, inc)
         snaps.append((c, to_matrix(F, nxt["msisdn"], cats), nxt["churn_any"].values))
         step(f"snapshot {c}: {len(nxt):,} customers, churn next month {nxt['churn_any'].mean():.2%}")
-    F9 = features(bss, contacts, 202609)
+    F9 = features(bss, contacts, 202609, net, inc)
     X9 = to_matrix(F9, train["msisdn"], cats)
     y9 = train["churn_oct"].values
     Xt = to_matrix(F9, test["msisdn"], cats)

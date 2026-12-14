@@ -1,6 +1,7 @@
 """Data access for the API and the agent: every number shown in the app is computed here, from app_data/."""
 import json
 import os
+import re
 import time
 
 import numpy as np
@@ -246,12 +247,16 @@ class Store:
             c = c[c["site_code"] == site]
         c = c[c["qoe_score"] < THRESHOLD]
         os.makedirs(EXPORTS, exist_ok=True)
-        name = f"population_{gov or 'national'}_{site or 'all'}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+        safe = lambda x: re.sub(r"[^A-Za-z0-9_-]+", "-", str(x))[:40]  # never a path from the browser
+        name = f"population_{safe(gov or 'national')}_{safe(site or 'all')}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
         c[["msisdn", "product", "segment", "gov", "site_code", "qoe_score", "churn_risk", "action"]].to_csv(
             EXPORTS + name, index=False)
         return {"saved_on_workspace": "outputs/exports/" + name, "customers": len(c)}
 
     def add_action(self, zone, text):
+        zone, text = str(zone)[:60], str(text)[:300]
+        if len(self.plan) >= 50:
+            self.plan.pop(0)
         self.plan.append({"gov": zone, "action": text, "status": "À valider", "impacted": None, "sites": "",
                           "created": time.strftime("%H:%M")})
         return {"ok": True, "plan_size": len(self.plan)}
