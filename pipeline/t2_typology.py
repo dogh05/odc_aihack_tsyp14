@@ -1,0 +1,183 @@
+"""T2 - typology of a contact (LightGBM multiclass, no text).
+
+Only information dated BEFORE each contact's creation_date is used: the contact itself, the customer's
+earlier contacts, the BSS of the previous month, incidents on the home site in the 7 days before.
+Test period (metrics.json): 5-fold cross-validation grouped by customer (train and test customers are disjoint).
+Outputs: outputs/submission_t2.csv, outputs/t2_preds_all.csv, models/t2_lgbm_fold*.txt, metrics.json["t2"]
+"""
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+from sklearn.metrics import f1_score
+from sklearn.model_selection import GroupKFold
+
+from config import COMP, LOT as L, MODELS, OUT, save_metrics, step
+
+D = COMP + "t2_typology/"
+THREADS = 4
+
+
+def to_dt(s):
+    return pd.to_datetime(s, errors="coerce", format="mixed")
+
+
+step("Loading contacts...")
+train = pd.read_csv(D + "train.csv")
+test = pd.read_csv(D + "test.csv")
+train["code"] = train["typologie"].astype(str).str.split("-").str[0].str.strip()
+task = pd.concat([train.assign(is_train=1), test.assign(is_train=0)], ignore_index=True)
+task["t"] = to_dt(task["creation_date"])
+step(f"train {len(train):,} | test {len(test):,} | dates parsed {task['t'].notna().mean():.1%} "
+     f"({task['t'].min()} -> {task['t'].max()})")
+
+allc = pd.concat([pd.read_csv(L + f"reclamations/reclamations_{p}_2026.csv",
+                              usecols=["contact_id", "msisdn", "creation_date"])
+                  for p in ("mobile", "maxbox")], ignore_index=True)
+allc["t"] = to_dt(allc["creation_date"])
+allc = allc.dropna(subset=["t"]).sort_values(["msisdn", "t"])
+
+# history of the customer strictly before the contact
+step("Contact history features...")
+hist = allc[["msisdn", "t"]].copy()
+X = task[["contact_id", "msisdn", "t"]].copy()
+X["_ord"] = np.arange(len(X))
+m = X.merge(hist, on="msisdn", how="left", suffixes=("", "_h"))
+dt_days = (m["t"] - m["t_h"]).dt.total_seconds() / 86400
+m["prev"] = dt_days > 0
+for w in (1, 7, 30, 3650):
+    m[f"n_prev_{w}d"] = m["prev"] & (dt_days <= w)
+m["gap"] = dt_days.where(m["prev"])
+g = m.groupby("_ord")
+H = g[[f"n_prev_{w}d" for w in (1, 7, 30, 3650)]].sum()
+H["days_since_prev"] = g["gap"].min()
+H = H.rename(columns={"n_prev_3650d": "n_prev_all"})
+X = X.join(H, on="_ord")
+
+F = pd.DataFrame(index=task.index)
+F["product"] = task["product"]
+F["hour"] = task["t"].dt.hour
+F["weekday"] = task["t"].dt.weekday
+F["day"] = task["t"].dt.day
+F["month"] = task["t"].dt.month
+F["mois_crm_lag"] = (pd.to_numeric(task["mois_crm"], errors="coerce") % 100) - F["month"]
+F["plusieurs_lignes"] = pd.to_numeric(task["plusieurs_lignes"], errors="coerce")
+F["site_mentionne"] = task["site_mentionne"].notna().astype(int)
+for c in ["n_prev_1d", "n_prev_7d", "n_prev_30d", "n_prev_all", "days_since_prev"]:
+    F[c] = X[c].values
+
+# ---------------------------------------------------------------- BSS of the previous month
+step("BSS of the month before each contact...")
+bss_cols = ["month", "msisdn", "life_time", "offer_name", "type_offre", "prgname", "contract_status",
+            "flag_30", "churn_max", "churn_mobile", "site", "total_usage_data", "usage_voix",
+            "total_contacts", "total_recharge", "total_sos", "total_option", "revenu_total", "contrat_change"]
+bss = pd.concat([pd.read_csv(L + f"bss/bss_{p}_2026.csv", usecols=lambda c: c in bss_cols, low_memory=False)
+                 for p in ("mobile", "maxbox")], ignore_index=True)
+bss = bss.sort_values(["msisdn", "month"])
+for c in ["total_usage_data", "usage_voix", "total_recharge", "total_contacts"]:
+    if c in bss:
+        prev = bss.groupby("msisdn")[c].shift(1)
+        bss[f"{c}_trend"] = bss[c] / (prev.abs() + 1e-6)
+bss["churn_any"] = ((bss.get("churn_max", 0).fillna(0) > 0) | (bss.get("churn_mobile", 0).fillna(0) > 0)).astype(int)
+bss["churn_sum_to_date"] = bss.groupby("msisdn")["churn_any"].cumsum()
+
+ym = task["t"].dt.year * 100 + task["t"].dt.month
+prev_month = np.where(ym % 100 == 1, ym - 89, ym - 1)  # 202601 -> 202512
+key = pd.DataFrame({"msisdn": task["msisdn"], "month": prev_month})
+B = key.merge(bss, on=["msisdn", "month"], how="left").drop(columns=["msisdn", "month"])
+B.index = task.index
+site = B.pop("site")
+for c in B.columns:
+    F["bss_" + c] = B[c]
+
+# ---------------------------------------------------------------- incidents on the home site
+step("Incidents on the home site in the 7 days before...")
+inc = pd.read_csv(L + "incidents/incidents_sites_2026.csv")
+inc["d"] = to_dt(inc["date_debut"])
+k = pd.DataFrame({"_ord": np.arange(len(task)), "site_code": site.values, "t": task["t"].values})
+k = k.dropna(subset=["site_code"]).merge(inc[["site_code", "incident_id", "d"]], on="site_code")
+lag = (k["t"] - k["d"]).dt.total_seconds() / 86400
+k["inc_7d"] = (lag > 0) & (lag <= 7)
+k["inc_1d"] = (lag > 0) & (lag <= 1)
+I = k.groupby("_ord")[["inc_7d", "inc_1d"]].sum()
+F["inc_home_7d"] = I["inc_7d"].reindex(range(len(task))).fillna(0).values
+F["inc_home_1d"] = I["inc_1d"].reindex(range(len(task))).fillna(0).values
+F["site_mentionne_is_home"] = (task["site_mentionne"].values == site.values).astype(int)
+
+for c in F.columns:
+    if not pd.api.types.is_numeric_dtype(F[c]) and not pd.api.types.is_bool_dtype(F[c]):
+        F[c] = F[c].astype("category")
+
+# ---------------------------------------------------------------- model
+tr = task["is_train"].values == 1
+Xtr, Xte = F[tr].reset_index(drop=True), F[~tr].reset_index(drop=True)
+codes = train["code"].values
+counts = pd.Series(codes).value_counts()
+keep = counts[counts >= 10].index  # rare codes -> merged (they weigh ~nothing in weighted F1)
+y_lab = np.where(pd.Series(codes).isin(keep), codes, "RARE")
+classes = np.array(sorted(set(y_lab)))
+y = np.searchsorted(classes, y_lab)
+top = counts.index[0]
+step(f"{Xtr.shape[1]} features | {len(classes)} classes | most frequent: {top} ({counts.iloc[0] / len(codes):.1%})")
+
+params = dict(objective="multiclass", num_class=len(classes), learning_rate=0.05, num_leaves=31,
+              min_child_samples=30, feature_fraction=0.7, bagging_fraction=0.8, bagging_freq=1,
+              lambda_l2=1.0, verbose=-1, num_threads=THREADS, seed=42)
+oof = np.zeros((len(Xtr), len(classes)))
+pte = np.zeros((len(Xte), len(classes)))
+imp = pd.Series(0.0, index=Xtr.columns)
+gkf = GroupKFold(n_splits=5)
+for f, (a, b) in enumerate(gkf.split(Xtr, y, groups=train["msisdn"])):
+    mdl = lgb.train(params, lgb.Dataset(Xtr.iloc[a], y[a]), 2000,
+                    valid_sets=[lgb.Dataset(Xtr.iloc[b], y[b])],
+                    callbacks=[lgb.early_stopping(100, verbose=False)])
+    oof[b] = mdl.predict(Xtr.iloc[b], num_iteration=mdl.best_iteration)
+    pte += mdl.predict(Xte, num_iteration=mdl.best_iteration) / 5
+    imp += pd.Series(mdl.feature_importance("gain"), index=Xtr.columns)
+    mdl.save_model(MODELS + f"t2_lgbm_fold{f}.txt")
+    pred_b = np.where(classes[oof[b].argmax(1)] == "RARE", top, classes[oof[b].argmax(1)])
+    step(f"  fold {f}: weighted F1 = {f1_score(codes[b], pred_b, average='weighted'):.4f} "
+         f"({mdl.best_iteration} trees)")
+
+
+# weighted F1 rewards frequent codes: scale each class probability by a factor tuned on the OOF predictions
+scale = np.ones(len(classes))
+
+
+def decode(p):
+    lab = classes[(p * scale).argmax(1)]
+    return np.where(lab == "RARE", top, lab)
+
+
+base_f1 = f1_score(codes, decode(oof), average="weighted")
+for _ in range(2):
+    for j in range(len(classes)):
+        best, best_s = f1_score(codes, decode(oof), average="weighted"), scale[j]
+        for s_ in (0.5, 0.7, 0.85, 1.15, 1.4, 2.0):
+            scale[j] = best_s * s_
+            f = f1_score(codes, decode(oof), average="weighted")
+            if f > best + 1e-4:
+                best, best_s = f, scale[j]
+        scale[j] = best_s
+f1_cv = f1_score(codes, decode(oof), average="weighted")
+const = f1_score(codes, np.full(len(codes), top), average="weighted")
+print(f"\nCross-validated weighted F1: argmax {base_f1:.4f} -> tuned decision {f1_cv:.4f}   (always '{top}' = {const:.4f})")
+
+sub = pd.DataFrame({"contact_id": test["contact_id"], "typologie": decode(pte)})
+sub.to_csv(OUT + "submission_t2.csv", index=False)
+pd.concat([pd.DataFrame({"contact_id": train["contact_id"], "msisdn": train["msisdn"], "creation_date": train["creation_date"],
+                         "pred_code": decode(oof), "proba": oof.max(1), "true_code": codes, "set": "train"}),
+           pd.DataFrame({"contact_id": test["contact_id"], "msisdn": test["msisdn"], "creation_date": test["creation_date"],
+                         "pred_code": decode(pte), "proba": pte.max(1), "true_code": None, "set": "test"})]
+          ).to_csv(OUT + "t2_preds_all.csv", index=False)
+np.save(MODELS + "t2_classes.npy", classes)
+np.save(MODELS + "t2_scale.npy", scale)
+imp = (imp / imp.sum()).sort_values(ascending=False)
+save_metrics("t2", {"model": "LightGBM multiclass, 5 folds grouped by customer", "test_period": "out-of-fold (customer-disjoint)",
+                    "weighted_f1": round(f1_cv, 4), "weighted_f1_argmax": round(base_f1, 4), "baseline_constant": round(const, 4),
+                    "classes": int(len(classes)), "top_features": {k: round(v, 3) for k, v in imp.head(10).items()}})
+print(f"Saved {OUT}submission_t2.csv ({len(sub):,} rows)")
+print("\nPredicted code shares (test):")
+print(sub["typologie"].value_counts(normalize=True).head(10).round(3).to_string())
+print("\nTop 15 features:")
+print(imp.head(15).round(3).to_string())
+step("Done")

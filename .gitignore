@@ -1,0 +1,15 @@
+# data and results never go to git (hackathon rules)
+data/
+outputs/
+models/
+app_data/
+*.csv
+*.csv.gz
+*.parquet
+*.geojson
+*.log
+__pycache__/
+.venv/
+node_modules/
+frontend/dist/
+.DS_Store
