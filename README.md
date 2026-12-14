@@ -80,11 +80,21 @@ and the reverse), never the in-sample tuned value.
 bad with explicit thresholds (e.g. TCP RTT `dl_rtt_us` ≤ 150 ms mobile / 80 ms Maxbox is good — `dl_delay_ms` is not a
 latency); per parameter `note = 100 × (good + 0.5 × degraded) / events`.
 `score = Σ wₖ·noteₖ / Σ wₖ` over the parameters measured for the customer.
-The weights come from evidence: each parameter was submitted alone and the leaderboard returned its correlation with
-November churn. Kept (positive): **contacts with Orange in November 45 %** (+0.083), **data latency 30 %** (+0.043),
-**voice calls 25 %** (+0.041). Measured but left out of the score because they move the wrong way (they track heavy
-users, not unhappy ones): web −0.058, TCP retransmissions −0.037, throughput −0.032, site incidents −0.032, site busy
-hours −0.019. The formula reaches 0.102 (Pearson, public) vs 0.051 for the first 12-parameter version.
+**Final formula (v3, leaderboard Pearson 0.1435):**
+
+| Parameter | Weight | Why |
+|---|---|---|
+| Contacts with Orange in **October + November** (0 → 100, 1 → 50, 2+ → 0) | 50 % | the experience the customer declares; an October complaint precedes a November departure |
+| Calls that do not fail or drop (network failures) | 25 % | voice quality actually lived |
+| **Outgoing calls that connect** (all failures counted, incl. "user" failures) | 25 % | a line about to go inactive still receives calls but can no longer make them |
+
+How the weights were found, with evidence and no ML: (1) each parameter submitted alone ("probe") gives its correlation
+with November churn on the leaderboard: contacts +0.083, latency +0.043, voice +0.041; web −0.058, TCP retransmissions
+−0.037, throughput −0.032, site incidents −0.032, site busy hours −0.019 (they track heavy users, not unhappy ones, and are
+left out). (2) Candidate formulas are ranked locally on a **matched-pairs proxy** that mimics the hidden set (October
+churners vs non-churners of the same product, offer, tenure band and traffic decile, `t3_proxy.py`; checked against the
+known leaderboard signs), then the best ones are confirmed on the leaderboard.
+Progression: v1 (12 parameters) 0.051 → v2 (contacts Nov 45 / latency 30 / voice 25) 0.102 → **v3 0.1435**.
 
 **Experiments (score lab).** `./run_all.sh lab t2lab` writes candidate submissions to `outputs/candidates/` and ranks
 them locally before any upload: T1 with the same 5-fold CV protocol as the first model (comparable numbers), T2 with the

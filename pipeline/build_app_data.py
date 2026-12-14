@@ -14,7 +14,7 @@ import pandas as pd
 from config import APP, COMP, LOT, MODELS, OUT, step
 
 GEO = APP + "tun_adm1.geojson"
-NOTES = ["contacts", "latency", "voice", "throughput", "retrans", "loss", "web", "video", "messaging", "network",
+NOTES = ["contacts_octnov", "mo_success", "contacts", "latency", "voice", "throughput", "retrans", "loss", "web", "video", "messaging", "network",
          "incidents"]
 
 
@@ -77,6 +77,13 @@ def main():
              max(life_time) AS tenure_months, avg(data_ko) FILTER (WHERE month >= 202608) AS data_ko_3m
       FROM b GROUP BY msisdn""").df()
     t3 = pd.read_csv(OUT + "t3_notes.csv", low_memory=False)
+    n_oct_nov = t3["contacts_nov"].fillna(0) + t3.get("contacts_oct", pd.Series(0, index=t3.index)).fillna(0)
+    t3["note_contacts_octnov"] = 100.0 * (n_oct_nov == 0) + 50.0 * (n_oct_nov == 1)
+    if os.path.exists(OUT + "t3_probes_notes.csv"):
+        pn = pd.read_csv(OUT + "t3_probes_notes.csv")[["msisdn", "mo_success"]].rename(columns={"mo_success": "note_mo_success"})
+        t3 = t3.merge(pn, on="msisdn", how="left")
+    else:
+        t3["note_mo_success"] = np.nan
     t3 = t3[["msisdn", "product", "site_code", "contacts_nov"] + [f"note_{k}" for k in NOTES]].merge(
         pd.read_csv(OUT + "submission_t3.csv").rename(columns={"score": "qoe_score"}), on="msisdn", how="left")
     t1 = pd.read_csv(OUT + "t1_scores_all.csv")[["msisdn", "churn_risk"]]

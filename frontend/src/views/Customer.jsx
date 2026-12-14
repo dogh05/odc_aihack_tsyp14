@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api, f1, grid, n0, Num, pct, Score } from '../lib.jsx'
 
-const DRIVERS = [['contacts', 'Contacts avec Orange (nov.)'], ['latency', 'Latence data (RTT)'], ['voice', 'Appels voix réussis']]
-const DIAG = [['throughput', 'Débit'], ['retrans', 'Retransmissions TCP'], ['loss', 'Pertes de paquets'], ['web', 'Pages web'],
+const DRIVERS = [['contacts_octnov', 'Contacts avec Orange (oct. + nov.)'], ['voice', 'Appels sans échec ni coupure'], ['mo_success', 'Appels émis qui aboutissent']]
+const DIAG = [['latency', 'Latence data (RTT)'], ['throughput', 'Débit'], ['retrans', 'Retransmissions TCP'], ['loss', 'Pertes de paquets'], ['web', 'Pages web'],
   ['messaging', 'Messagerie'], ['network', 'Heures chargées du site'], ['incidents', 'Incidents du site']]
 
 export default function Customer({ msisdn, setMsisdn, openClient, notify }) {
