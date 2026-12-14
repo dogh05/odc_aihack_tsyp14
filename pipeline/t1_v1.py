@@ -102,6 +102,7 @@ sub = pd.read_csv(D + "sample_submission.csv")[["msisdn"]]
 sub = sub.merge(pd.DataFrame({"msisdn": test["msisdn"], "score": pred}), on="msisdn", how="left")
 sub["score"] = sub["score"].fillna(y.mean())
 sub.to_csv(OUT + "submission_t1_v1.csv", index=False)
+pd.DataFrame({"msisdn": train["msisdn"], "oof": oof}).to_csv(OUT + "t1_v1_oof.csv", index=False)  # for blend weights
 print(f"Saved {OUT}submission_t1_v1.csv  ({len(sub)} rows)")
 
 print("\nTop 20 features (importance):")
