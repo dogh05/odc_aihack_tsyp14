@@ -26,11 +26,17 @@ git clone https://github.com/dogh05/odc_aihack_tsyp14.git ~/odc_aihack_tsyp14 &&
 bash scripts/sync_data.sh
 
 # 3. every result (features, models, submissions, app tables) — about 15 min
-./run_all.sh                 # or one step: ./run_all.sh t1 | t2 | t3 | qos | app
+./run_all.sh                 # order t1 qos t2 t3 app; or one step: ./run_all.sh t2
 
 # 4. web app (React build + FastAPI on one port)
 bash scripts/start_app.sh    # then open http://localhost:8000 (VS Code forwards port 8000)
+cat app_data/FIRST_LOGIN.txt # first start: 'admin' account and its random password (EC2 only)
 ```
+
+**Accounts.** The app requires a login (PBKDF2-hashed passwords, signed 12-hour session cookie, every `/api/*` route
+protected). Accounts live in `app_data/users.json` on the workspace, never in git. Manage them with
+`~/.venvs/odc-hackathon/bin/python backend/auth.py add <user> <role>` (roles: `direction`, `reseau`,
+`service_client`, `marketing` — each opens on its own screen), `list`, `remove <user>`. Light / dark mode in the header.
 
 Node.js ≥ 18 and npm (included in the v5 workspace) build the front end; the AI agent uses Amazon Bedrock
 (Nova Lite, eu-north-1) through the workspace role — no key needed.
@@ -60,9 +66,13 @@ status changes, tenure, contacts with Orange before the cut-off. **Test period:*
 is scored on October (never seen) → PR-AUC in `models/metrics.json`. Final model: all snapshots.
 
 **T2 · typology of a contact.** Only information dated before `creation_date`: the contact (product, time, flags),
-the customer's earlier contacts, the BSS of the previous month and its trend, incidents on the home site in the 7
-previous days. LightGBM multiclass, 5 folds grouped by customer; the decision rule rescales class probabilities to
-maximise the weighted F1 on out-of-fold predictions.
+the customer's earlier contacts (counts, hours since the previous one), the BSS of the previous month (status and
+offer changes, usage / recharge / SOS trends), incidents on the home and on the mentioned site in the 7 previous days,
+and the **network state of those sites in the 3 days before** (daily QoS score and share of bad KPIs per family from
+`qos_network.py` — it separates "slowness" from "connection failure"). LightGBM multiclass, 5 folds grouped by
+customer. Weighted F1 penalises always answering the majority code, so class probabilities are rescaled by factors
+tuned on out-of-fold predictions; the published F1 is **cross-fitted** (factors tuned on folds 0-2, measured on 3-4
+and the reverse), never the in-sample tuned value.
 
 **T3 · QoE score /100 (no ML).** For each customer, every data session, call and busy hour is rated good / degraded /
 bad with explicit thresholds (e.g. TCP RTT `dl_rtt_us` ≤ 150 ms mobile / 80 ms Maxbox is good — `dl_delay_ms` is not a

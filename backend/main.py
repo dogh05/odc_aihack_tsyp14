@@ -5,16 +5,57 @@ Open:        http://localhost:8000 (VS Code forwards the port to your laptop)
 """
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import auth
 from store import ROOT, Store
 
 app = FastAPI(title="CX Pulse API")
 st = Store()
 _agent = None
+auth.ensure_admin()
+OPEN = {"/api/login", "/api/logout", "/api/me"}
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    """Every /api/* route needs a valid session cookie (except login/logout/me)."""
+    path = request.url.path
+    if path.startswith("/api/") and path not in OPEN:
+        info = auth.read_token(request.cookies.get(auth.COOKIE, ""))
+        if not info:
+            return JSONResponse({"error": "login required"}, status_code=401)
+        request.state.user = info
+    return await call_next(request)
+
+
+class LoginReq(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/login")
+def login(r: LoginReq, response: Response):
+    info = auth.check(r.username.strip(), r.password)
+    if not info:
+        return JSONResponse({"error": "identifiant ou mot de passe incorrect"}, status_code=401)
+    response.set_cookie(auth.COOKIE, auth.make_token(info), max_age=auth.TTL, httponly=True, samesite="strict")
+    return info
+
+
+@app.post("/api/logout")
+def logout(response: Response):
+    response.delete_cookie(auth.COOKIE)
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(request: Request):
+    info = auth.read_token(request.cookies.get(auth.COOKIE, ""))
+    return info or JSONResponse({"error": "login required"}, status_code=401)
 
 
 @app.get("/api/meta")

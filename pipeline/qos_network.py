@@ -7,6 +7,7 @@ site-day score = mean of its cells. Probable cause = KPI family with the most "b
 Outputs (outputs/):
   qos_national_daily.csv   date, tech, score, sites            -> 12-month chart
   qos_site_weekly.csv      site_code, week, tech, score        -> recurrence, zone trends
+  qos_site_daily.csv.gz    site_code, day, score, bad_<family>   -> T2 (network just before a contact)
   qos_sites.csv            site_code, score_30d, recurrence (weeks < 80 among the last 4), probable cause, family shares
   qos_forecast.json        national weekly forecast (4 weeks, linear trend on the last 12 weeks +- 2 sd)
   events.json              calendar events + critical incidents to annotate the chart
@@ -78,6 +79,9 @@ def main():
 
     nat = con.execute("SELECT day AS date, tech, avg(score) AS score, count(*) AS sites FROM sd GROUP BY ALL ORDER BY 1").df()
     nat.to_csv(OUT + "qos_national_daily.csv", index=False)
+    con.execute(f"""COPY (SELECT site_code, day, avg(score) AS score,
+                    """ + ", ".join(f"sum(bad_{f}) / sum(n) AS bad_{f}" for f in FAMILIES) + f"""
+                    FROM sd GROUP BY ALL) TO '{OUT}qos_site_daily.csv.gz' (HEADER, COMPRESSION gzip)""")
     wk = con.execute("""SELECT site_code, date_trunc('week', day) AS week, tech, avg(score) AS score
                         FROM sd GROUP BY ALL""").df()
     wk.to_csv(OUT + "qos_site_weekly.csv", index=False)

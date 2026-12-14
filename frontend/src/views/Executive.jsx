@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CartesianGrid, ComposedChart, Legend, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, f1, grid, Loading, n0, Num, pct, qs, Score } from '../lib.jsx'
+import { api, f1, grid, ink, Loading, n0, Num, pct, qs, Score } from '../lib.jsx'
 
 const SEG = { PREPAYE: 'Prépayé', HYBRIDE: 'Hybride', POSTPAYE: 'Postpayé', MAXBOX: 'Maxbox' }
 
-export default function Executive({ f }) {
+export default function Executive({ f, theme }) {
   const [d, setD] = useState(null)
   useEffect(() => { setD(null); api('/executive' + qs({ product: f.product, segment: f.segment })).then(setD) }, [f.product, f.segment])
   const chart = useMemo(() => {
@@ -26,7 +26,7 @@ export default function Executive({ f }) {
     <div className="card" style={{ marginBottom: 14 }}>
       <h3><Num n={1} /> Scores par usage</h3>
       <div className="grid g5">{d.cards.map((c) => { const [bg, label, fg] = grid(c.score); return (
-        <div key={c.key} className="kpi" style={{ background: '#fff' }}>
+        <div key={c.key} className="kpi" style={{ background: 'var(--surface)' }}>
           <div className="row" style={{ justifyContent: 'space-between' }}><b style={{ fontSize: 14 }}>{c.label}</b></div>
           <div className="row" style={{ margin: '8px 0' }}>
             <span className="big">{c.score == null ? 'n.é.' : Math.round(c.score)}<small> /100</small></span>
@@ -42,7 +42,7 @@ export default function Executive({ f }) {
           <tbody>{d.matrix.filter((r) => r.segment !== '?').map((r) => (
             <tr key={r.segment}><td><b>{SEG[r.segment] || r.segment}</b></td>
               {['voix', 'data', 'streaming', 'acces'].map((u) => { const [bg, , fg] = grid(r[u]); return (
-                <td key={u} style={{ background: bg, color: fg, textAlign: 'center', fontWeight: 700, border: '2px solid #fff' }}>{r[u] == null ? 'n.é.' : Math.round(r[u])}</td>) })}
+                <td key={u} style={{ background: bg, color: fg, textAlign: 'center', fontWeight: 700, border: '2px solid var(--surface)' }}>{r[u] == null ? 'n.é.' : Math.round(r[u])}</td>) })}
               <td className="muted">{n0(r.customers)}</td></tr>))}</tbody></table>
         <div className="muted" style={{ marginTop: 6 }}>n.é. : usage non observé pour cette ligne (moins de 5 % de clients mesurés).
           Accès réseau = score QoS du site de rattachement.</div>
@@ -51,10 +51,10 @@ export default function Executive({ f }) {
         <h3><Num n={3} /> Score réseau national (KPI radio, quotidien) <span className="orange">et prévision 4 semaines</span></h3>
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={chart} margin={{ left: -10, right: 10 }}>
-            <CartesianGrid stroke="#eee" vertical={false} />
+            <CartesianGrid stroke={theme === 'dark' ? '#333' : '#eee'} vertical={false} />
             <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={50} tickFormatter={(v) => v.slice(5)} />
             <YAxis domain={['auto', 100]} tick={{ fontSize: 11 }} />
-            <Tooltip formatter={(v) => f1(v)} />
+            <Tooltip formatter={(v) => f1(v)} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line2)' }} />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             {d.events.filter((e) => e.type !== 'incident' && (inRange(e.start) || inRange(e.end))).map((e) => (
               <ReferenceArea key={e.label} x1={clamp(e.start)} x2={clamp(e.end)} fill="#ffcc00" fillOpacity={0.25} ifOverflow="extendDomain"
@@ -62,7 +62,7 @@ export default function Executive({ f }) {
             {d.events.filter((e) => e.type === 'incident' && inRange(e.start)).slice(0, 6).map((e, i) => (
               <ReferenceLine key={i} x={e.start} stroke="#cd3c14" strokeDasharray="2 2" />))}
             <ReferenceLine y={80} stroke="#ff7900" strokeDasharray="4 3" label={{ value: 'seuil 80', fontSize: 10, position: 'right' }} />
-            <Line type="monotone" dataKey="4G" stroke="#000" dot={false} strokeWidth={1.6} />
+            <Line type="monotone" dataKey="4G" stroke={ink(theme)} dot={false} strokeWidth={1.6} />
             <Line type="monotone" dataKey="5G" stroke="#8f8f8f" dot={false} strokeWidth={1.2} />
             <Line type="monotone" dataKey="prévision 4G" stroke="#ff7900" strokeDasharray="5 4" dot={{ r: 3 }} />
             <Line type="monotone" dataKey="prévision 5G" stroke="#ffb066" strokeDasharray="5 4" dot={{ r: 2 }} />

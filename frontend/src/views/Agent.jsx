@@ -9,7 +9,7 @@ export default function Agent() {
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
   const end = useRef(null)
-  useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [chat, busy])
+  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }) }, [chat, busy])  // braces: return nothing
   const ask = async (text) => {
     if (!text.trim() || busy) return
     const history = chat.map(({ role, text }) => ({ role, text }))
@@ -27,7 +27,7 @@ export default function Agent() {
         renvoyés par nos outils de calcul, et cite leur source. Les clients restent des jetons pseudonymisés.</div>
       <div className="chat">
         {chat.length === 0 && <div className="muted">Posez une question ou choisissez une suggestion ci-dessous.</div>}
-        {chat.map((m, i) => (<div key={i} className={'msg ' + m.role}>{m.text}
+        {chat.map((m, i) => (<div key={i} className={'msg ' + m.role}>{String(m.text ?? '')}
           {m.tools?.length > 0 && <div className="muted" style={{ marginTop: 6 }}>Outils : {m.tools.map((t) => t.tool + '(' + Object.values(t.input || {}).join(', ') + ')').join(' · ')}</div>}
         </div>))}
         {busy && <div className="msg assistant">Calcul en cours…</div>}
@@ -36,7 +36,7 @@ export default function Agent() {
       <div className="row chips" style={{ margin: '10px 0' }}>{SUGGEST.map((s) => <button key={s} onClick={() => ask(s)}>{s}</button>)}</div>
       <div className="row">
         <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)}
-          placeholder="Votre question…" style={{ flex: 1, padding: 10, border: '1px solid #000' }} />
+          placeholder="Votre question…" className="field" style={{ flex: 1 }} />
         <button className="btn primary" onClick={() => ask(q)} disabled={busy}>Envoyer</button>
       </div>
     </div>

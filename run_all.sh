@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PY="${PY:-$HOME/.venvs/odc-hackathon/bin/python}"
-STEPS="${*:-t1 t2 t3 qos app}"
+STEPS="${*:-t1 qos t2 t3 app}"
 for s in $STEPS; do
   echo "================ $s"
   case $s in

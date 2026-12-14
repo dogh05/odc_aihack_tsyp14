@@ -5,6 +5,8 @@ earlier contacts, the BSS of the previous month, incidents on the home site in t
 Test period (metrics.json): 5-fold cross-validation grouped by customer (train and test customers are disjoint).
 Outputs: outputs/submission_t2.csv, outputs/t2_preds_all.csv, models/t2_lgbm_fold*.txt, metrics.json["t2"]
 """
+import os
+
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -50,6 +52,8 @@ m["gap"] = dt_days.where(m["prev"])
 g = m.groupby("_ord")
 H = g[[f"n_prev_{w}d" for w in (1, 7, 30, 3650)]].sum()
 H["days_since_prev"] = g["gap"].min()
+H["hours_since_prev"] = 24 * H["days_since_prev"]
+H["n_same_day_before"] = g["n_prev_1d"].sum()
 H = H.rename(columns={"n_prev_3650d": "n_prev_all"})
 X = X.join(H, on="_ord")
 
@@ -62,8 +66,10 @@ F["month"] = task["t"].dt.month
 F["mois_crm_lag"] = (pd.to_numeric(task["mois_crm"], errors="coerce") % 100) - F["month"]
 F["plusieurs_lignes"] = pd.to_numeric(task["plusieurs_lignes"], errors="coerce")
 F["site_mentionne"] = task["site_mentionne"].notna().astype(int)
-for c in ["n_prev_1d", "n_prev_7d", "n_prev_30d", "n_prev_all", "days_since_prev"]:
+for c in ["n_prev_1d", "n_prev_7d", "n_prev_30d", "n_prev_all", "days_since_prev", "hours_since_prev"]:
     F[c] = X[c].values
+F["minute_of_day"] = task["t"].dt.hour * 60 + task["t"].dt.minute
+F["is_weekend"] = (task["t"].dt.weekday >= 5).astype(int)
 
 # ---------------------------------------------------------------- BSS of the previous month
 step("BSS of the month before each contact...")
@@ -79,6 +85,11 @@ for c in ["total_usage_data", "usage_voix", "total_recharge", "total_contacts"]:
         bss[f"{c}_trend"] = bss[c] / (prev.abs() + 1e-6)
 bss["churn_any"] = ((bss.get("churn_max", 0).fillna(0) > 0) | (bss.get("churn_mobile", 0).fillna(0) > 0)).astype(int)
 bss["churn_sum_to_date"] = bss.groupby("msisdn")["churn_any"].cumsum()
+gb = bss.groupby("msisdn")
+bss["status_changed"] = (bss["contract_status"] != gb["contract_status"].shift(1)).astype(int)
+bss["offer_changed"] = (bss["offer_name"] != gb["offer_name"].shift(1)).astype(int)
+bss["sos_trend"] = bss["total_sos"] / (gb["total_sos"].shift(1).abs() + 1e-6)
+bss["months_active_so_far"] = gb.cumcount() + 1
 
 ym = task["t"].dt.year * 100 + task["t"].dt.month
 prev_month = np.where(ym % 100 == 1, ym - 89, ym - 1)  # 202601 -> 202512
@@ -102,6 +113,30 @@ I = k.groupby("_ord")[["inc_7d", "inc_1d"]].sum()
 F["inc_home_7d"] = I["inc_7d"].reindex(range(len(task))).fillna(0).values
 F["inc_home_1d"] = I["inc_1d"].reindex(range(len(task))).fillna(0).values
 F["site_mentionne_is_home"] = (task["site_mentionne"].values == site.values).astype(int)
+km = pd.DataFrame({"_ord": np.arange(len(task)), "site_code": task["site_mentionne"].values, "t": task["t"].values})
+km = km.dropna(subset=["site_code"]).merge(inc[["site_code", "incident_id", "d"]], on="site_code")
+lagm = (km["t"] - km["d"]).dt.total_seconds() / 86400
+km["inc_m7"] = (lagm > 0) & (lagm <= 7)
+F["inc_mentioned_7d"] = km.groupby("_ord")["inc_m7"].sum().reindex(range(len(task))).fillna(0).values
+
+# ---------------------------------------------------------------- network state of the site in the 3 days before
+qd = OUT + "qos_site_daily.csv.gz"
+if os.path.exists(qd):
+    step("Network score of the home / mentioned site in the 3 days before...")
+    q = pd.read_csv(qd)
+    q["day"] = pd.to_datetime(q["day"]).dt.normalize()
+    fams = [c for c in q.columns if c.startswith("bad_")]
+    for who, codes in (("home", site.values), ("ment", task["site_mentionne"].values)):
+        base = pd.DataFrame({"_ord": np.arange(len(task)), "site_code": codes, "d0": task["t"].dt.normalize().values})
+        base = base.dropna(subset=["site_code", "d0"])
+        rows = pd.concat([base.assign(day=base["d0"] - pd.Timedelta(days=k)) for k in (1, 2, 3)])
+        rows = rows.merge(q, on=["site_code", "day"], how="inner")
+        agg = rows.groupby("_ord").agg(**{f"qos3d_{who}": ("score", "mean"), f"qos3d_{who}_min": ("score", "min")},
+                                       **{f"{f}_3d_{who}": (f, "mean") for f in fams})
+        for c in agg.columns:
+            F[c] = agg[c].reindex(range(len(task))).values
+else:
+    step("(no outputs/qos_site_daily.csv.gz: run ./run_all.sh qos first to add the network features)")
 
 for c in F.columns:
     if not pd.api.types.is_numeric_dtype(F[c]) and not pd.api.types.is_bool_dtype(F[c]):
@@ -119,8 +154,8 @@ y = np.searchsorted(classes, y_lab)
 top = counts.index[0]
 step(f"{Xtr.shape[1]} features | {len(classes)} classes | most frequent: {top} ({counts.iloc[0] / len(codes):.1%})")
 
-params = dict(objective="multiclass", num_class=len(classes), learning_rate=0.05, num_leaves=31,
-              min_child_samples=30, feature_fraction=0.7, bagging_fraction=0.8, bagging_freq=1,
+params = dict(objective="multiclass", num_class=len(classes), learning_rate=0.04, num_leaves=48,
+              min_child_samples=25, feature_fraction=0.7, bagging_fraction=0.8, bagging_freq=1,
               lambda_l2=1.0, verbose=-1, num_threads=THREADS, seed=42)
 oof = np.zeros((len(Xtr), len(classes)))
 pte = np.zeros((len(Xte), len(classes)))
@@ -139,28 +174,47 @@ for f, (a, b) in enumerate(gkf.split(Xtr, y, groups=train["msisdn"])):
          f"({mdl.best_iteration} trees)")
 
 
-# weighted F1 rewards frequent codes: scale each class probability by a factor tuned on the OOF predictions
-scale = np.ones(len(classes))
+# weighted F1: rescale each class probability by a factor tuned on out-of-fold predictions.
+# Honest estimate: tune on the customers of folds A, measure on folds B (and the reverse) -> "cross-fitted" F1.
+def tune(idx, rounds=2):
+    sc = np.ones(len(classes))
+    def f(sc_):
+        lab = classes[(oof[idx] * sc_).argmax(1)]
+        return f1_score(codes[idx], np.where(lab == "RARE", top, lab), average="weighted")
+    for _ in range(rounds):
+        for j in range(len(classes)):
+            best, best_s = f(sc), sc[j]
+            for m_ in (0.5, 0.7, 0.85, 1.15, 1.4, 2.0):
+                sc[j] = best_s * m_
+                v = f(sc)
+                if v > best + 1e-4:
+                    best, best_s = v, sc[j]
+            sc[j] = best_s
+    return sc
 
 
-def decode(p):
-    lab = classes[(p * scale).argmax(1)]
+def decode(p, sc=None):
+    lab = classes[(p * (scale if sc is None else sc)).argmax(1)]
     return np.where(lab == "RARE", top, lab)
 
 
+fold_of = np.zeros(len(Xtr), dtype=int)
+for f, (_, b) in enumerate(gkf.split(Xtr, y, groups=train["msisdn"])):
+    fold_of[b] = f
+A, B = np.where(fold_of < 3)[0], np.where(fold_of >= 3)[0]
+scale = np.ones(len(classes))
 base_f1 = f1_score(codes, decode(oof), average="weighted")
-for _ in range(2):
-    for j in range(len(classes)):
-        best, best_s = f1_score(codes, decode(oof), average="weighted"), scale[j]
-        for s_ in (0.5, 0.7, 0.85, 1.15, 1.4, 2.0):
-            scale[j] = best_s * s_
-            f = f1_score(codes, decode(oof), average="weighted")
-            if f > best + 1e-4:
-                best, best_s = f, scale[j]
-        scale[j] = best_s
-f1_cv = f1_score(codes, decode(oof), average="weighted")
+cross = (f1_score(codes[B], decode(oof[B], tune(A)), average="weighted") * len(B)
+         + f1_score(codes[A], decode(oof[A], tune(B)), average="weighted") * len(A)) / len(codes)
+scale = tune(np.arange(len(codes)))  # final factors: all out-of-fold predictions
+use_tuned = cross > base_f1 + 0.002
+if not use_tuned:
+    scale = np.ones(len(classes))
+print(f"Decision rule: argmax {base_f1:.4f} | tuned, cross-fitted (honest) {cross:.4f} -> "
+      f"{'tuned factors kept' if use_tuned else 'argmax kept'}")
+f1_cv = cross if use_tuned else base_f1  # honest number (never the in-sample tuned score)
 const = f1_score(codes, np.full(len(codes), top), average="weighted")
-print(f"\nCross-validated weighted F1: argmax {base_f1:.4f} -> tuned decision {f1_cv:.4f}   (always '{top}' = {const:.4f})")
+print(f"\nCross-validated weighted F1 (honest): {f1_cv:.4f}   (always '{top}' = {const:.4f})")
 
 sub = pd.DataFrame({"contact_id": test["contact_id"], "typologie": decode(pte)})
 sub.to_csv(OUT + "submission_t2.csv", index=False)
@@ -173,7 +227,7 @@ np.save(MODELS + "t2_classes.npy", classes)
 np.save(MODELS + "t2_scale.npy", scale)
 imp = (imp / imp.sum()).sort_values(ascending=False)
 save_metrics("t2", {"model": "LightGBM multiclass, 5 folds grouped by customer", "test_period": "out-of-fold (customer-disjoint)",
-                    "weighted_f1": round(f1_cv, 4), "weighted_f1_argmax": round(base_f1, 4), "baseline_constant": round(const, 4),
+                    "weighted_f1": round(f1_cv, 4), "weighted_f1_argmax": round(base_f1, 4), "decision": "tuned" if use_tuned else "argmax", "baseline_constant": round(const, 4),
                     "classes": int(len(classes)), "top_features": {k: round(v, 3) for k, v in imp.head(10).items()}})
 print(f"Saved {OUT}submission_t2.csv ({len(sub):,} rows)")
 print("\nPredicted code shares (test):")

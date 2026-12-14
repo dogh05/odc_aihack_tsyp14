@@ -1,6 +1,7 @@
 // Shared helpers: API calls, formats and the colour grids of the spec.
 export const api = async (path, body) => {
   const r = await fetch('/api' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined)
+  if (r.status === 401 && path !== '/login') { window.dispatchEvent(new Event('cxp-logout')); throw new Error('session expirée') }
   if (!r.ok) throw new Error(`${r.status} ${path}`)
   return r.json()
 }
@@ -26,3 +27,6 @@ export function Score({ v, label = true }) {
 }
 export function Num({ n }) { return <span className="num">{n}</span> }
 export function Loading() { return <div className="muted">Chargement…</div> }
+
+// line colour that stays visible in light and dark mode
+export const ink = (theme) => (theme === 'dark' ? '#f2f2f2' : '#000')

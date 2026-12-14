@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, f1, Loading, n0, Num, pct, qs } from '../lib.jsx'
+import { api, f1, ink, Loading, n0, Num, pct, qs } from '../lib.jsx'
 
 const FAM_COL = { technique: '#000', commerciale: '#ff7900', 'résiliation': '#cd3c14', autre: '#8f8f8f' }
 
-export default function Irritants({ f, meta }) {
+export default function Irritants({ f, meta, theme }) {
   const [gov, setGov] = useState('')
   const [d, setD] = useState(null)
   useEffect(() => { setD(null); api('/irritants' + qs({ product: f.product, segment: f.segment, gov })).then(setD) }, [f.product, f.segment, gov])
@@ -25,7 +25,7 @@ export default function Irritants({ f, meta }) {
         <ResponsiveContainer width="100%" height={220}>
           <BarChart data={d.families} layout="vertical" margin={{ left: 20 }}>
             <XAxis type="number" tick={{ fontSize: 11 }} /><YAxis type="category" dataKey="family" tick={{ fontSize: 12 }} width={90} />
-            <Tooltip /><Bar dataKey="contacts">{d.families.map((x) => <Cell key={x.family} fill={FAM_COL[x.family] || '#8f8f8f'} />)}</Bar>
+            <Tooltip contentStyle={{ background: 'var(--surface)' }} /><Bar dataKey="contacts">{d.families.map((x) => <Cell key={x.family} fill={x.family === 'technique' ? ink(theme) : FAM_COL[x.family] || '#8f8f8f'} />)}</Bar>
           </BarChart></ResponsiveContainer>
       </div>
       <div className="card">

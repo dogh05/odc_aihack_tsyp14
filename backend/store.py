@@ -90,6 +90,20 @@ class Store:
         col = USAGE_COL.get(usage, "qoe_score")
         c = self.filt(product, segment)
         out = [{"gov": g, **self._zone_stats(d, col)} for g, d in c.groupby("gov")]
+        # extra map layers: network score of the sites, complaints per 1 000 customers, contact rate in November
+        qos = self.s.groupby("gov")["score_30d"].mean() if "score_30d" in self.s else pd.Series(dtype=float)
+        k = self.k
+        if k is not None:
+            if product != "all":
+                k = k[k["product"] == product]
+            if segment != "all":
+                k = k[k["segment"] == segment]
+            kc = k.groupby("gov").size()
+        for z in out:
+            z["qos_mean"] = float(qos.get(z["gov"], np.nan))
+            z["complaints_per_1000"] = float(1000 * kc.get(z["gov"], 0) / max(z["customers"], 1)) if k is not None else None
+            d = c[c["gov"] == z["gov"]]
+            z["contact_rate_nov"] = float((d["contacts_nov"].fillna(0) > 0).mean()) if len(d) else None
         return clean({"usage": usage, "national": self._zone_stats(c, col), "zones": out})
 
     def zone(self, gov, product="all", segment="all", usage="all"):

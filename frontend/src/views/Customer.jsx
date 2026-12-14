@@ -13,7 +13,7 @@ export default function Customer({ msisdn, setMsisdn, openClient, notify }) {
   return (<>
     <div className="h1">Vue client : risque, expérience vécue, motif probable et action</div>
     <div className="row" style={{ marginBottom: 14 }}>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Jeton client MSI_…" style={{ width: 420, padding: 8, border: '1px solid #000' }}
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Jeton client MSI_…" className="field" style={{ width: 420 }}
         onKeyDown={(e) => e.key === 'Enter' && setMsisdn(q.trim())} />
       <button className="btn primary" onClick={() => setMsisdn(q.trim())}>Rechercher</button>
       <span className="muted">Astuce : cliquez un client dans « Zones et segments » ou demandez « clients à rappeler » à l'agent.</span>
@@ -40,7 +40,7 @@ export default function Customer({ msisdn, setMsisdn, openClient, notify }) {
           {DRIVERS.map(([k, l]) => { const v = c['note_' + k]; const [bg] = grid(v); return (
             <div key={k} className="row" style={{ margin: '10px 0' }}>
               <span style={{ width: 290 }}>{l} <span className="muted">· poids {d.weights?.[k] ?? '—'} %</span></span>
-              <div style={{ width: 220, background: '#eee', height: 16 }}><div style={{ width: `${v ?? 0}%`, background: bg, height: 16 }} /></div>
+              <div style={{ width: 220, background: 'var(--line)', height: 16 }}><div style={{ width: `${v ?? 0}%`, background: bg, height: 16 }} /></div>
               <b>{v == null ? 'n.é.' : Math.round(v)}</b></div>) })}
           <div className="muted">note = 100 × (bons + 0,5 × dégradés) / événements · score = moyenne pondérée des notes mesurées.</div>
         </div>
