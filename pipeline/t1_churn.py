@@ -7,7 +7,7 @@ Test period (published in models/metrics.json): a model trained on the 06-08 sna
 October (train customers), i.e. on a month it has never seen.
 Final model: all snapshots, then scores the test customers (features up to September).
 
-Outputs: outputs/submission_t1.csv, outputs/t1_scores_all.csv, models/t1_lgbm.txt, metrics.json["t1"]
+Outputs: outputs/submission_t1_snapshots.csv (blended by t1_blend.py), outputs/t1_scores_all.csv, models/t1_lgbm.txt, metrics.json["t1"]
 """
 import os
 import warnings
@@ -125,8 +125,10 @@ def main():
                                       usecols=["msisdn", "creation_date"]) for p in ("mobile", "maxbox")])
     contacts["t"] = pd.to_datetime(contacts["creation_date"], errors="coerce", format="mixed")
     contacts = contacts.dropna(subset=["t"])
-    net, inc = site_monthly()
-    step("home-site network features: " + ("on" if net is not None else "off (run ./run_all.sh qos first)"))
+    # home-site network features: off by default so that run_all.sh reproduces the submitted T1 exactly;
+    # T1_SITE_FEATURES=1 switches them on (experiment)
+    net, inc = site_monthly() if os.environ.get("T1_SITE_FEATURES") == "1" else (None, None)
+    step("home-site network features: " + ("on" if net is not None else "off (T1_SITE_FEATURES=1 to enable)"))
     cats = {c: pd.Categorical(bss[c].dropna().astype(str).unique()).categories for c in CAT}
     for c in CAT:
         bss[c] = bss[c].astype(str).where(bss[c].notna())
@@ -168,7 +170,7 @@ def main():
     sub = pd.read_csv(D + "sample_submission.csv")[["msisdn"]].merge(
         pd.DataFrame({"msisdn": test["msisdn"], "score": p_test}), on="msisdn", how="left")
     sub["score"] = sub["score"].fillna(y9.mean())
-    sub.to_csv(OUT + "submission_t1.csv", index=False)
+    sub.to_csv(OUT + "submission_t1_snapshots.csv", index=False)
     # churn risk for the app: out-of-time scores for train customers, final model for test customers
     pd.concat([pd.DataFrame({"msisdn": train["msisdn"], "churn_risk": p_oct, "set": "train"}),
                pd.DataFrame({"msisdn": test["msisdn"], "churn_risk": p_test, "set": "test"})]
@@ -181,7 +183,7 @@ def main():
                         "pr_auc": round(ap, 4), "roc_auc": round(auc, 4), "churn_rate_observed": round(y9.mean(), 4),
                         "churn_rate_predicted_test": round(float(p_test.mean()), 4), "trees": n_trees,
                         "top_features": {k: round(v, 3) for k, v in imp.head(10).items()}})
-    step(f"Saved {OUT}submission_t1.csv ({len(sub):,} rows) and {MODELS}t1_lgbm.txt")
+    step(f"Saved {OUT}submission_t1_snapshots.csv ({len(sub):,} rows) and {MODELS}t1_lgbm.txt")
     print("\nTop 15 features:\n" + imp.head(15).round(3).to_string())
 
 

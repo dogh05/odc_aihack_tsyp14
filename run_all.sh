@@ -8,7 +8,7 @@ STEPS="${*:-qos t1 t2 t3 app}"
 for s in $STEPS; do
   echo "================ $s"
   case $s in
-    t1)  $PY pipeline/t1_churn.py ;;
+    t1)  $PY pipeline/t1_v1.py && $PY pipeline/t1_churn.py && $PY pipeline/t1_blend.py ;;
     t2)  $PY pipeline/t2_typology.py ;;
     t3)  $PY pipeline/t3_features.py && $PY pipeline/t3_score.py ;;
     qos) $PY pipeline/qos_network.py ;;

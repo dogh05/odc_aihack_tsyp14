@@ -95,7 +95,7 @@ export default function App() {
           {tab === 'agent' && <Agent {...ctx} />}
         </Guard>}
         <div className="foot">CX PULSE · The Heartbeat of Customer Experience — données construites le {meta?.built} ·
-          {' '}{meta?.customers?.toLocaleString('fr-FR')} clients · {meta?.sites?.toLocaleString('fr-FR')} sites · fond de carte geoBoundaries (gbOpen), 24 gouvernorats</div>
+          {' '}{meta?.customers?.toLocaleString('fr-FR')} clients · {meta?.sites?.toLocaleString('fr-FR')} sites · fond de carte geoBoundaries (gbOpen), 24 gouvernorats · version {meta?.version}</div>
       </main>
       {toast && <div className="toast">{toast}</div>}
     </>

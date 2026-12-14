@@ -4,6 +4,7 @@ Run on EC2:  cd backend && ~/.venvs/odc-hackathon/bin/uvicorn main:app --host 0.
 Open:        http://localhost:8000 (VS Code forwards the port to your laptop)
 """
 import os
+import subprocess
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -59,9 +60,16 @@ def me(request: Request):
     return info or JSONResponse({"error": "login required"}, status_code=401)
 
 
+try:
+    VERSION = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                             cwd=ROOT).stdout.strip() or "?"
+except Exception:
+    VERSION = "?"
+
+
 @app.get("/api/meta")
 def meta():
-    return st.meta()
+    return {**st.meta(), "version": VERSION}
 
 
 @app.get("/api/geo")
@@ -191,4 +199,6 @@ if os.path.isdir(DIST):
     @app.get("/{path:path}")
     def spa(path: str):
         f = DIST + path
-        return FileResponse(f if path and os.path.isfile(f) else DIST + "index.html")
+        if path and os.path.isfile(f):
+            return FileResponse(f)  # hashed assets: cacheable
+        return FileResponse(DIST + "index.html", headers={"Cache-Control": "no-store"})  # always the latest app
