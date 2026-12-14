@@ -23,9 +23,9 @@ submission files and the app tables before any upload.
 
 | EC2 instance (name) | Instance ID | Code folder | Data folder |
 |---|---|---|---|
-| `<WORKSPACE_NAME>` | `<i-XXXXXXXXXXXXXXXXX>` | `/home/ec2-user/odc_aihack_tsyp14` | `/home/ec2-user/cxpulse/data` (synced from S3) |
+| `version 2` | `i-0c44fd55327db12fe` | `/home/ec2-user/odc_aihack_tsyp14` | `/home/ec2-user/cxpulse/data` (synced from S3) |
 
-Workspace: Service Catalog *Orange AI Hackathon - Workspace* v5, Amazon Linux 2023, r6i.xlarge (4 vCPU, 32 GB), 100 GiB.
+Workspace: Service Catalog *Orange AI Hackathon - Workspace* v5 (provisioned product `pp-cblwl2o7ufxak`), Amazon Linux 2023, r6i.xlarge (4 vCPU, 32 GB), 100 GiB.
 `bash scripts/fill_instance.sh "<name>"` writes the instance ID and name above (read from the instance itself).
 
 ## Spin up the project
