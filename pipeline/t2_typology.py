@@ -180,19 +180,66 @@ SEEDS = [int(x) for x in os.environ.get("T2_SEEDS", "42").split(",")]
 if os.environ.get("T2_LR"):
     params["learning_rate"] = float(os.environ["T2_LR"])
 EXPERIMENT = len(SEEDS) > 1 or bool(os.environ.get("T2_LR")) or os.environ.get("T2_EXPERIMENT") == "1"  # experiments never touch the official outputs
-for f, (a, b) in enumerate(gkf.split(Xtr, y, groups=train["msisdn"])):
-    for seed in SEEDS:
-        mdl = lgb.train({**params, "seed": seed}, lgb.Dataset(Xtr.iloc[a], y[a]), 4000,
-                        valid_sets=[lgb.Dataset(Xtr.iloc[b], y[b])],
-                        callbacks=[lgb.early_stopping(100, verbose=False)])
-        oof[b] += mdl.predict(Xtr.iloc[b], num_iteration=mdl.best_iteration) / len(SEEDS)
-        pte += mdl.predict(Xte, num_iteration=mdl.best_iteration) / (5 * len(SEEDS))
-        imp += pd.Series(mdl.feature_importance("gain"), index=Xtr.columns)
-    if not EXPERIMENT:
-        mdl.save_model(MODELS + f"t2_lgbm_fold{f}.txt")
-    pred_b = np.where(classes[oof[b].argmax(1)] == "RARE", top, classes[oof[b].argmax(1)])
-    step(f"  fold {f}: weighted F1 = {f1_score(codes[b], pred_b, average='weighted'):.4f} "
-         f"({mdl.best_iteration} trees)")
+STACK = os.environ.get("T2_STACK") == "1"
+EXPERIMENT = EXPERIMENT or STACK
+
+
+def fit_cv(Xa, Xb, save=True):
+    """5 folds grouped by customer: out-of-fold probabilities for train, mean of the folds for test."""
+    o, p = np.zeros((len(Xa), len(classes))), np.zeros((len(Xb), len(classes)))
+    im = pd.Series(0.0, index=Xa.columns)
+    for f, (a, b) in enumerate(gkf.split(Xa, y, groups=train["msisdn"])):
+        for seed in SEEDS:
+            mdl = lgb.train({**params, "seed": seed}, lgb.Dataset(Xa.iloc[a], y[a]), 4000,
+                            valid_sets=[lgb.Dataset(Xa.iloc[b], y[b])],
+                            callbacks=[lgb.early_stopping(100, verbose=False)])
+            o[b] += mdl.predict(Xa.iloc[b], num_iteration=mdl.best_iteration) / len(SEEDS)
+            p += mdl.predict(Xb, num_iteration=mdl.best_iteration) / (5 * len(SEEDS))
+            im += pd.Series(mdl.feature_importance("gain"), index=Xa.columns)
+        if save and not EXPERIMENT:
+            mdl.save_model(MODELS + f"t2_lgbm_fold{f}.txt")
+        pred_b = np.where(classes[o[b].argmax(1)] == "RARE", top, classes[o[b].argmax(1)])
+        step(f"  fold {f}: weighted F1 = {f1_score(codes[b], pred_b, average='weighted'):.4f} "
+             f"({mdl.best_iteration} trees)")
+    return o, p, im
+
+
+oof, pte, imp = fit_cv(Xtr, Xte)
+
+if STACK:
+    # Stage 2: what the stage-1 model predicted for the customer's EARLIER contacts (strictly before this one).
+    # Train contacts carry out-of-fold predictions (a model that never saw this customer), test contacts the test
+    # predictions: both are computed from information dated before the contact -> same situation in train and test.
+    step("Stage 2: predicted type of the customer's earlier contacts...")
+    P = np.vstack([oof, pte])                      # rows in task order (train rows, then test rows)
+    fam = pd.Series(classes).str[:3]
+    keep_cls = list(pd.Series(codes).value_counts().index[:15])
+    cols = [np.where(classes == c)[0][0] for c in keep_cls if c in classes]
+    Z = pd.DataFrame(P[:, cols], columns=[f"p_{classes[c]}" for c in cols])
+    for fm in ("RET", "REC", "RES"):
+        Z[f"p_fam_{fm}"] = P[:, np.where(fam == fm)[0]].sum(1) if (fam == fm).any() else 0.0
+    order = task.assign(_i=np.arange(len(task))).sort_values(["msisdn", "t", "_i"])
+    Zs = Z.iloc[order["_i"].values].reset_index(drop=True)
+    g_ = order["msisdn"].values
+    same_prev = np.r_[False, g_[1:] == g_[:-1]] & np.r_[False, order["t"].values[1:] > order["t"].values[:-1]]
+    prev1 = Zs.shift(1)
+    prev1.loc[~same_prev, :] = np.nan                # only the same customer's strictly earlier contact
+    # sum / count over STRICTLY earlier contacts: contacts with the very same timestamp are excluded too
+    tt = order["t"].values
+    blk = [g_, tt]
+    csum = Zs.groupby(g_).cumsum().groupby(blk).transform("last") - Zs.groupby(blk).transform("sum")
+    one = pd.Series(1.0, index=Zs.index)
+    cnt = one.groupby(g_).cumsum().groupby(blk).transform("last") - one.groupby(blk).transform("sum")
+    mean_prev = csum.div(cnt.replace(0, np.nan), axis=0)
+    S2 = pd.concat([prev1.add_prefix("prev1_"), mean_prev.add_prefix("prevmean_")], axis=1)
+    S2.index = order["_i"].values
+    S2 = S2.sort_index()
+    Xtr2 = pd.concat([Xtr, S2.iloc[:len(Xtr)].reset_index(drop=True)], axis=1)
+    Xte2 = pd.concat([Xte, S2.iloc[len(Xtr):].reset_index(drop=True)], axis=1)
+    stage1 = f1_score(codes, np.where(classes[oof.argmax(1)] == "RARE", top, classes[oof.argmax(1)]), average="weighted")
+    step(f"stage 1 argmax F1 {stage1:.4f} | stage 2 with {S2.shape[1]} extra features "
+         f"(earlier contact known for {prev1.iloc[:, 0].notna().mean():.0%} of contacts)")
+    oof, pte, imp = fit_cv(Xtr2, Xte2, save=False)
 
 
 # weighted F1: rescale each class probability by a factor tuned on out-of-fold predictions.
@@ -240,7 +287,7 @@ print(f"\nCross-validated weighted F1 (honest): {f1_cv:.4f}   (always '{top}' = 
 sub = pd.DataFrame({"contact_id": test["contact_id"], "typologie": decode(pte)})
 if EXPERIMENT:  # never overwrite the submitted file with an experiment
     os.makedirs(OUT + "candidates", exist_ok=True)
-    name = f"t2_seeds{len(SEEDS)}_lr{params['learning_rate']}_f1_{f1_cv:.4f}.csv"
+    name = f"t2_{'stack_' if STACK else ''}seeds{len(SEEDS)}_lr{params['learning_rate']}_f1_{f1_cv:.4f}.csv"
     sub.to_csv(OUT + "candidates/" + name, index=False)
     print(f">> EXPERIMENT saved to outputs/candidates/{name} (current submission_t2.csv untouched)")
 else:
