@@ -67,6 +67,16 @@ def main():
                 variants[f"probe_{k}"] = n[k].fillna(n[k].mean())
                 variants[f"v2_plus_{k}_20"] = formula(n, {**v2, k: 20})
 
+    if has_oct and "mo_success" in n:  # v3 candidates: the two signals that beat v2 on the matched proxy, together
+        combos = {
+            "G_octnov45_lat30_mo25": {"contacts_octnov": 45, "latency": 30, "mo_success": 25},
+            "H_octnov45_lat20_voice15_mo20": {"contacts_octnov": 45, "latency": 20, "voice": 15, "mo_success": 20},
+            "I_octnov50_voice25_mo25": {"contacts_octnov": 50, "voice": 25, "mo_success": 25},
+            "J_octnov40_lat20_voice20_mo20": {"contacts_octnov": 40, "latency": 20, "voice": 20, "mo_success": 20},
+            "K_octnov55_lat15_voice15_mo15": {"contacts_octnov": 55, "latency": 15, "voice": 15, "mo_success": 15},
+        }
+        for name, w in combos.items():
+            variants[name] = formula(n, w)
     rows = []
     for name, s in variants.items():
         pear, spear = score_pairs(pairs, df["msisdn"], s)  # sign flipped like the leaderboard: higher = better
