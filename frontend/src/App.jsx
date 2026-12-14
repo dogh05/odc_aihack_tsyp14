@@ -39,17 +39,24 @@ export default function App() {
     window.addEventListener('cxp-logout', out)
     return () => window.removeEventListener('cxp-logout', out)
   }, [])
+  const [focusSite, setFocusSite] = useState(null)
+  const key = user ? 'cxp-state-' + user.user : null
   useEffect(() => {
     if (!user) return
-    setTab(HOME[user.role] || 'zones')
+    const saved = JSON.parse(localStorage.getItem(key) || 'null')
+    setTab(saved?.tab || HOME[user.role] || 'zones')
+    if (saved?.f) setF(saved.f)
+    if (saved?.client) setClient(saved.client)
     api('/meta').then(setMeta).catch((e) => setToast('API indisponible : ' + e.message))
   }, [user])
+  useEffect(() => { if (key && meta) localStorage.setItem(key, JSON.stringify({ tab, f, client })) }, [key, meta, tab, f, client])
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) } }, [toast])
   if (user === undefined) return null
   if (!user) return <Login onLogin={setUser} theme={theme} setTheme={setTheme} />
   const openClient = (m) => { setClient(m); setTab('client') }
+  const openSite = (code) => { setFocusSite({ code, at: Date.now() }); setTab('zones') }
   const logout = () => api('/logout', {}).finally(() => { setUser(null); setMeta(null) })
-  const ctx = { f, meta, openClient, notify: setToast, theme }
+  const ctx = { f, meta, openClient, openSite, notify: setToast, theme }
 
   return (
     <>
@@ -82,7 +89,7 @@ export default function App() {
       <main>
         {!meta ? <div className="muted">Chargement des données…</div> : <Guard view={tab}>
           {tab === 'exec' && <Executive {...ctx} />}
-          {tab === 'zones' && <Zones {...ctx} />}
+          {tab === 'zones' && <Zones {...ctx} focusSite={focusSite} />}
           {tab === 'irritants' && <Irritants {...ctx} />}
           {tab === 'client' && <Customer {...ctx} msisdn={client} setMsisdn={setClient} />}
           {tab === 'agent' && <Agent {...ctx} />}

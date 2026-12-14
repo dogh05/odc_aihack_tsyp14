@@ -37,6 +37,8 @@ cat app_data/FIRST_LOGIN.txt # first start: 'admin' account and its random passw
 protected). Accounts live in `app_data/users.json` on the workspace, never in git. Manage them with
 `~/.venvs/odc-hackathon/bin/python backend/auth.py add <user> <role>` (roles: `direction`, `reseau`,
 `service_client`, `marketing` — each opens on its own screen), `list`, `remove <user>`. Light / dark mode in the header.
+The last screen, filters and customer are remembered per user; agent conversations are saved per user on the
+workspace (`app_data/chats/`, git-ignored) and survive logout, reload and tab changes.
 
 Node.js ≥ 18 and npm (included in the v5 workspace) build the front end; the AI agent uses Amazon Bedrock
 (Nova Lite, eu-north-1) through the workspace role — no key needed.

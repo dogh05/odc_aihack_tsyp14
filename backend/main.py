@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import auth
+import chats
 from store import ROOT, Store
 
 app = FastAPI(title="CX Pulse API")
@@ -127,19 +128,60 @@ def add_action(r: ActionReq):
 
 class AskReq(BaseModel):
     question: str
-    history: list = []
+    chat_id: str | None = None
+
+
+@app.get("/api/chats")
+def chat_list(request: Request):
+    return chats.list_chats(request.state.user["user"])
+
+
+@app.post("/api/chats")
+def chat_new(request: Request):
+    return chats.new_chat(request.state.user["user"])
+
+
+@app.get("/api/chats/{cid}")
+def chat_get(cid: str, request: Request):
+    return chats.get_chat(request.state.user["user"], cid) or JSONResponse({"error": "not found"}, status_code=404)
+
+
+class RenameReq(BaseModel):
+    title: str
+
+
+@app.post("/api/chats/{cid}/rename")
+def chat_rename(cid: str, r: RenameReq, request: Request):
+    chats.rename_chat(request.state.user["user"], cid, r.title)
+    return {"ok": True}
+
+
+@app.delete("/api/chats/{cid}")
+def chat_delete(cid: str, request: Request):
+    chats.delete_chat(request.state.user["user"], cid)
+    return {"ok": True}
 
 
 @app.post("/api/agent")
-def agent(r: AskReq):
+def agent(r: AskReq, request: Request):
+    """Answers a question inside a saved conversation (created if needed): history comes from the server."""
     global _agent
+    user = request.state.user["user"]
+    conv = chats.get_chat(user, r.chat_id) if r.chat_id else None
+    if conv is None:
+        conv = chats.new_chat(user)
+    history = [{"role": m["role"], "text": m["text"]} for m in conv["messages"]]
     try:
         if _agent is None:
             from agent import Agent
             _agent = Agent(st)
-        return _agent.ask(r.history, r.question)
+        out = _agent.ask(history, r.question)
     except Exception as e:  # e.g. no Bedrock access: the app keeps working
-        return {"answer": f"Agent indisponible : {e}", "tools": []}
+        out = {"answer": f"Agent indisponible : {e}", "tools": [], "followups": []}
+    conv = chats.append(user, conv["id"], {"role": "user", "text": r.question},
+                        {"role": "assistant", "text": out["answer"], "tools": out.get("tools", []),
+                         "followups": out.get("followups", [])})
+    return {**out, "chat_id": conv["id"], "title": conv["title"]}
 
 
 DIST = ROOT + "frontend/dist/"

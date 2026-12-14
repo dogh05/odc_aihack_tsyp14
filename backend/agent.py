@@ -4,6 +4,7 @@ The model only sees what the tools return: numbers computed by our pipeline, eac
 The system prompt forbids answering without a tool result, so every figure is traceable.
 """
 import json
+import re
 
 import boto3
 
@@ -16,8 +17,25 @@ SYSTEM = (
     "Si les outils ne donnent pas la réponse, dis-le. N'invente jamais un chiffre. "
     "Les clients et sites sont des jetons pseudonymisés (MSI_…, Zxx_####) : ne tente jamais de les ré-identifier. "
     "Une association n'est pas une causalité ; une prévision n'est jamais certaine. "
-    "Réponds dans la langue de l'utilisateur, de façon concise, avec des listes courtes."
+    "Réponds dans la langue de l'utilisateur. FORMAT (Markdown) : une phrase de réponse directe en premier, "
+    "puis l'essentiel en puces courtes avec les chiffres en **gras** ; un petit tableau Markdown quand tu compares "
+    "plusieurs sites, gouvernorats ou clients (5 lignes max) ; écris les jetons tels quels (MSI_…, Zxx_####) ; "
+    "termine par une ligne « _Source : …_ ». Pas de préambule, pas de balises <thinking>. "
+    "Tout à la fin, sur une ligne séparée, propose 2 ou 3 questions de suivi utiles sous la forme exacte : "
+    "SUIVI: question 1 | question 2 | question 3"
 )
+_THINK = re.compile(r"<thinking>.*?</thinking>", re.S | re.I)
+
+
+def tidy(text):
+    """Removes hidden reasoning tags and extracts the follow-up questions line."""
+    text = _THINK.sub("", text or "").strip()
+    follow = []
+    m = re.search(r"^\s*(?:\*\*)?SUIVI(?:\*\*)?\s*:\s*(.+)$", text, re.M | re.I)
+    if m:
+        follow = [q.strip(" -*_") for q in m.group(1).split("|") if q.strip(" -*_")][:3]
+        text = (text[:m.start()] + text[m.end():]).strip()
+    return text, follow
 TOOLS = [
     ("national_summary", "Vue nationale : scores par usage, part de clients sous 65, KPI prédictifs, plan d'action.",
      {"product": "Mobile | Maxbox | all", "segment": "PREPAYE | HYBRIDE | POSTPAYE | MAXBOX | all"}),
@@ -115,7 +133,9 @@ class Agent:
             msgs.append(out)
             uses = [b["toolUse"] for b in out["content"] if "toolUse" in b]
             if not uses:
-                return {"answer": "".join(b.get("text", "") for b in out["content"]), "tools": calls}
+                answer, follow = tidy("".join(b.get("text", "") for b in out["content"]))
+                return {"answer": answer or "Je n'ai pas de réponse chiffrée à cette question.", "tools": calls,
+                        "followups": follow}
             res = []
             for u in uses:
                 args = {k: v for k, v in (u.get("input") or {}).items() if v not in ("", None)}
@@ -127,4 +147,4 @@ class Agent:
                 res.append({"toolResult": {"toolUseId": u["toolUseId"],
                                            "content": [{"json": json.loads(json.dumps(clean(r), default=str))}]}})
             msgs.append({"role": "user", "content": res})
-        return {"answer": "Analyse trop longue, reformulez la question.", "tools": calls}
+        return {"answer": "Analyse trop longue, reformulez la question.", "tools": calls, "followups": []}

@@ -1,6 +1,7 @@
 // Shared helpers: API calls, formats and the colour grids of the spec.
-export const api = async (path, body) => {
-  const r = await fetch('/api' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined)
+export const api = async (path, body, method) => {
+  const opt = method ? { method } : body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined
+  const r = await fetch('/api' + path, opt)
   if (r.status === 401 && path !== '/login') { window.dispatchEvent(new Event('cxp-logout')); throw new Error('session expirée') }
   if (!r.ok) throw new Error(`${r.status} ${path}`)
   return r.json()

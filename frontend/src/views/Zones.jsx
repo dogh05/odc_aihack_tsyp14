@@ -34,7 +34,7 @@ function Fit({ geo, gov }) {
   return null
 }
 
-export default function Zones({ f, meta, openClient, notify }) {
+export default function Zones({ f, meta, openClient, notify, focusSite }) {
   const [geo, setGeo] = useState(null)
   const [zones, setZones] = useState(null)
   const [gov, setGov] = useState(null)
@@ -48,6 +48,14 @@ export default function Zones({ f, meta, openClient, notify }) {
   useEffect(() => { setList(false) }, [gov, site])
   const byGov = useMemo(() => Object.fromEntries((zones?.zones || []).map((z) => [z.gov, z])), [zones])
   const openSite = (code) => api(`/site/${code}` + qs({ product: f.product, segment: f.segment })).then(setSite)
+  // opened from the agent (click on a site token): go to its governorate, then the site
+  useEffect(() => {
+    if (!focusSite) return
+    api(`/site/${focusSite.code}` + qs({ product: f.product, segment: f.segment })).then((r) => {
+      if (r.error) return notify(r.error)
+      setGov(r.site.gov); setSite(r)
+    })
+  }, [focusSite])
   const usageName = { all: 'score QoE', voix: 'voix', data: 'navigation / data', streaming: 'streaming' }[f.usage]
 
   const L_ = LAYERS[layer]

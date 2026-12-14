@@ -13,7 +13,7 @@
 body { background: var(--bg); color: var(--fg); }
 * { box-sizing: border-box; }
 body { margin: 0; }
-button, select, input { font: inherit; }
+button, select, input, textarea { font: inherit; }
 
 /* ---------- header (black bar, as in the spec mock-ups) */
 .top { background: var(--black); color: var(--white); display: flex; align-items: stretch; height: 46px; padding: 0 18px; }
@@ -106,3 +106,30 @@ input.field { padding: 9px 10px; border: 1px solid var(--fg); background: var(--
 .err { color: var(--crit); font-size: 13px; margin-top: 10px; }
 .crash { margin: 40px auto; max-width: 720px; background: var(--surface); border-left: 6px solid var(--crit); padding: 18px; }
 .leaflet-tooltip { background: var(--surface); color: var(--fg); border-color: var(--line2); }
+
+/* ---------- agent */
+.agentgrid { display: grid; grid-template-columns: 270px 1fr; gap: 14px; }
+.convs { max-height: 76vh; overflow: auto; padding: 10px; }
+.conv { padding: 8px; border-left: 3px solid transparent; cursor: pointer; border-bottom: 1px solid var(--line); }
+.conv:hover { background: var(--hover); } .conv.on { border-left-color: var(--orange); background: var(--hover); }
+.conv .t { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x { background: none; border: 0; color: var(--faint); cursor: pointer; font-size: 13px; padding: 0 4px; }
+.x:hover { color: var(--orange); }
+.chatcard .chat { min-height: 52vh; max-height: 62vh; }
+.msg.assistant { max-width: 92%; white-space: normal; }
+.msg.assistant p { margin: 4px 0; } .msg.assistant ul, .msg.assistant ol { margin: 4px 0; padding-left: 20px; }
+.msg.assistant li { margin: 2px 0; } .msg.assistant strong { color: var(--fg); }
+.msg.assistant em { color: var(--muted); }
+.mdtable { overflow-x: auto; margin: 6px 0; } .mdtable table { font-size: 12.5px; } .mdtable th { font-weight: 700; color: var(--fg); }
+.msgfoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.toolchip { display: inline-block; border: 1px solid var(--line2); padding: 1px 6px; margin: 2px 4px 0 0; font-size: 11px; }
+.tokenlink { background: none; border: 0; padding: 0; color: var(--orange); font-family: Menlo, Consolas, monospace; font-size: 12px;
+  cursor: pointer; text-decoration: underline; }
+.starters { margin: auto; text-align: center; padding: 20px; }
+.startgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 760px; margin: 0 auto; }
+.startgrid button { text-align: left; border: 1px solid var(--line2); background: var(--surface); color: var(--fg); padding: 10px 12px; cursor: pointer; }
+.startgrid button:hover { border-color: var(--orange); background: var(--hover); }
+.startgrid b { display: block; color: var(--orange); font-size: 12px; margin-bottom: 3px; } .startgrid span { font-size: 13px; }
+.typing span { display: inline-block; width: 7px; height: 7px; margin-right: 3px; background: var(--orange); border-radius: 50%; animation: blink 1.2s infinite; }
+.typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .2 } 40% { opacity: 1 } }
