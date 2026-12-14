@@ -10,6 +10,7 @@ Only the indicators with a positive effect are kept, weighted roughly in proport
 Usage: python pipeline/t3_score.py          -> outputs/submission_t3.csv
        python pipeline/t3_score.py probes   -> outputs/probe_t3_<indicator>.csv (one indicator each)
 """
+import os
 import sys
 
 import pandas as pd
@@ -30,6 +31,10 @@ ALL = ["throughput", "latency", "retrans", "loss", "web", "dns", "video", "messa
 def main():
     df = pd.read_csv(OUT + "t3_notes.csv", low_memory=False)
     notes = pd.DataFrame({k: df[f"note_{k}"] for k in ALL})
+    if os.path.exists(OUT + "t3_probes_notes.csv"):  # new indicators from t3_probes.py (usable in WEIGHTS)
+        extra = df[["msisdn"]].merge(pd.read_csv(OUT + "t3_probes_notes.csv").drop(columns=["product"]), on="msisdn", how="left")
+        for k in extra.columns.drop("msisdn"):
+            notes[k] = extra[k].values
 
     def save(score, name):
         sub = pd.DataFrame({"msisdn": df["msisdn"], "score": score.clip(0, 100).round(2)})

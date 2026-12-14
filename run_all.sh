@@ -13,6 +13,7 @@ for s in $STEPS; do
     t2)  $PY pipeline/t2_typology.py ;;
     t3)  $PY pipeline/t3_features.py && $PY pipeline/t3_score.py ;;
     qos) $PY pipeline/qos_network.py ;;
+    t3probe) $PY pipeline/t3_probes.py ;;                                       # new T3 indicators as probes
     lab)   $PY pipeline/t1_experiments.py && $PY pipeline/t3_experiments.py ;;      # candidates, ranked locally
     t2lab) T2_SEEDS=42,7,2026 $PY pipeline/t2_typology.py ;;                      # T2 3-seed candidate
     app) [ -f app_data/tun_adm1.geojson ] || bash scripts/fetch_geo.sh; $PY pipeline/build_app_data.py ;;
